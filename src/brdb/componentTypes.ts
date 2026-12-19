@@ -19,6 +19,7 @@ export type BCSComponentVertex_Exec_CallableBreak = {};
 
 export type BCSComponentVertex_Exec_Character_AddInventoryEntity = {
   EntityType: number | null;
+  Count: number;
 };
 
 export type BCSComponentVertex_Exec_Character_AddInventoryItem = {
@@ -75,6 +76,10 @@ export type BCSComponentVertex_Exec_Character_SetAmmo = {
   Amount: number;
 };
 
+export type BCSComponentVertex_Exec_Character_SetBotAI = {
+  BotAI: number | null;
+};
+
 export type BCSComponentVertex_Exec_Character_SetDamage = {
   Damage: number;
 };
@@ -82,6 +87,7 @@ export type BCSComponentVertex_Exec_Character_SetDamage = {
 export type BCSComponentVertex_Exec_Character_SetInventoryEntity = {
   Slot: number;
   EntityType: number | null;
+  Count: number;
 };
 
 export type BCSComponentVertex_Exec_Character_SetInventoryItem = {
@@ -111,6 +117,7 @@ export type BCSComponentVertex_Exec_Character_ShowHint = {
 
 export type BCSComponentVertex_Exec_Cycle = {
   Count: number;
+  bReset: boolean;
   Value: number;
 };
 
@@ -124,6 +131,14 @@ export type BCSComponentVertex_Exec_Entity_GetCustomProperty = {
   Key: string;
   Value: BrdbVariant;
   bFound: boolean;
+};
+
+export type BCSComponentVertex_Exec_Entity_GetDropContents = {
+  bIsDrop: boolean;
+  Kind: string;
+  Name: string;
+  Count: number;
+  bInfinite: boolean;
 };
 
 export type BCSComponentVertex_Exec_Entity_GetSpeed = {
@@ -244,10 +259,39 @@ export type BCSComponentVertex_Exec_GetEnvironmentProperty = {
 
 export type BCSComponentVertex_Exec_GetInputs = {};
 
+export type BCSComponentVertex_Exec_GetPlayerRuleProperty = {
+  Value: BrdbVariant;
+  RuleType: string;
+  PropertyName: string;
+};
+
+export type BCSComponentVertex_Exec_GetTeamRuleProperty = {
+  Value: BrdbVariant;
+  RuleType: string;
+  PropertyName: string;
+};
+
+export type BCSComponentVertex_Exec_HasPlayerRule = {
+  bHasRule: boolean;
+  RuleType: string;
+  PropertyName: string;
+};
+
+export type BCSComponentVertex_Exec_HasTeamRule = {
+  bHasRule: boolean;
+  RuleType: string;
+  PropertyName: string;
+};
+
 export type BCSComponentVertex_Exec_PlayClientAudio = {
   AudioDescriptor: number | null;
   VolumeMultiplier: number;
   PitchMultiplier: number;
+};
+
+export type BCSComponentVertex_Exec_PlayerRuleBase = {
+  RuleType: string;
+  PropertyName: string;
 };
 
 export type BCSComponentVertex_Exec_PlayerState_ForceRespawn = {};
@@ -344,6 +388,23 @@ export type BCSComponentVertex_Exec_SendCustomEvent = {
 export type BCSComponentVertex_Exec_SetEnvironmentProperty = {
   Value: BrdbVariant;
   Environment: string;
+  PropertyName: string;
+};
+
+export type BCSComponentVertex_Exec_SetPlayerRuleProperty = {
+  Value: BrdbVariant;
+  RuleType: string;
+  PropertyName: string;
+};
+
+export type BCSComponentVertex_Exec_SetTeamRuleProperty = {
+  Value: BrdbVariant;
+  RuleType: string;
+  PropertyName: string;
+};
+
+export type BCSComponentVertex_Exec_TeamRuleBase = {
+  RuleType: string;
   PropertyName: string;
 };
 
@@ -692,6 +753,10 @@ export type BrickComponentData_AudioEmitter = {
   AudioDescriptor: number | null;
   VolumeMultiplier: number;
   PitchMultiplier: number;
+  StartTime: number;
+  EndTime: number;
+  FadeInTime: number;
+  FadeOutTime: number;
   InnerRadius: number;
   MaxDistance: number;
   bSpatialization: boolean;
@@ -704,6 +769,29 @@ export type BrickComponentData_AudioReference = {
   Asset: number | null;
 };
 
+export type BrickComponentData_BallJoint = {
+  bLimitAngle: boolean;
+  LimitAngle: number;
+  CurrentAngle: number;
+  bAnglesArePercentages: boolean;
+  bReversed: boolean;
+  Damping: number;
+};
+
+export type BrickComponentData_BallJointMotor = {
+  SwingSpeedX: number;
+  SwingSpeedY: number;
+  bEnabled: boolean;
+  Speed: number;
+  Power: number;
+  bLimitAngle: boolean;
+  LimitAngle: number;
+  CurrentAngle: number;
+  bAnglesArePercentages: boolean;
+  bReversed: boolean;
+  Damping: number;
+};
+
 export type BrickComponentData_Bearing = {
   bLimitAngle: boolean;
   LimitAngle: number;
@@ -711,6 +799,10 @@ export type BrickComponentData_Bearing = {
   bAnglesArePercentages: boolean;
   bReversed: boolean;
   Damping: number;
+};
+
+export type BrickComponentData_BotAIReference = {
+  Asset: number | null;
 };
 
 export type BrickComponentData_BrickAssetReference = {
@@ -772,6 +864,13 @@ export type BrickComponentData_Damage = {
   RepeatDelay: number;
   Message: string;
   ConsoleTag: string;
+};
+
+export type BrickComponentData_Draggable = {
+  DragAxis: number;
+  bAllowNearbyInteraction: boolean;
+  bHiddenInteraction: boolean;
+  PromptCustomLabel: string;
 };
 
 export type BrickComponentData_EntityTypeReference = {
@@ -848,6 +947,54 @@ export type BrickComponentData_Interact = {
   PromptCustomLabel: string;
 };
 
+export type BrickComponentData_InteractiveBearing = {
+  DragAxis: number;
+  bToggled: boolean;
+  ClickDirection: number;
+  bOpenedClockwise: boolean;
+  ClickSpeed: number;
+  ClickDamping: number;
+  Sensitivity: number;
+  Power: number;
+  OpenSound: number | null;
+  CloseSound: number | null;
+  ProximityTolerance: number;
+  bStickShut: boolean;
+  bStickOpen: boolean;
+  bEnabled: boolean;
+  LockedSound: number | null;
+  bAutoClose: boolean;
+  AutoCloseTime: number;
+  bLimitAngle: boolean;
+  LimitAngle: number;
+  CurrentAngle: number;
+  bAnglesArePercentages: boolean;
+  bReversed: boolean;
+  Damping: number;
+};
+
+export type BrickComponentData_InteractiveSlider = {
+  DragAxis: number;
+  bToggled: boolean;
+  ClickSpeed: number;
+  ClickDamping: number;
+  Sensitivity: number;
+  Power: number;
+  OpenSound: number | null;
+  CloseSound: number | null;
+  ProximityTolerance: number;
+  bStickShut: boolean;
+  bStickOpen: boolean;
+  bEnabled: boolean;
+  LockedSound: number | null;
+  bAutoClose: boolean;
+  AutoCloseTime: number;
+  CurrentPosition: number;
+  bPositionsArePercentages: boolean;
+  bReversed: boolean;
+  Damping: number;
+};
+
 export type BrickComponentData_Internal_BrickZoneEvent = {};
 
 export type BrickComponentData_Internal_CharacterZoneEvent = {
@@ -916,10 +1063,18 @@ export type BrickComponentData_MotorSlider = {
   Damping: number;
 };
 
+export type BrickComponentData_MusicReference = {
+  Asset: number | null;
+};
+
 export type BrickComponentData_OneShotAudioEmitter = {
   AudioDescriptor: number | null;
   VolumeMultiplier: number;
   PitchMultiplier: number;
+  StartTime: number;
+  EndTime: number;
+  FadeInTime: number;
+  FadeOutTime: number;
   InnerRadius: number;
   MaxDistance: number;
   bSpatialization: boolean;
@@ -935,6 +1090,28 @@ export type BrickComponentData_OneShotAudioReference = {
 
 export type BrickComponentData_ParticleReference = {
   Asset: number | null;
+};
+
+export type BrickComponentData_Pickup_Entity = {
+  EntityType: number | null;
+  Count: number;
+  bInfinite: boolean;
+  bSpawnEnabled: boolean;
+  RespawnTime: number;
+  OffsetDistance: number;
+  Stacking: number;
+  bIgnoreOverflow: boolean;
+};
+
+export type BrickComponentData_Pickup_Prefab = {
+  Prefab: string;
+  Count: number;
+  bInfinite: boolean;
+  bSpawnEnabled: boolean;
+  RespawnTime: number;
+  OffsetDistance: number;
+  Stacking: number;
+  bIgnoreOverflow: boolean;
 };
 
 export type BrickComponentData_PickupReference = {
@@ -963,6 +1140,41 @@ export type BrickComponentData_ProjectileSpawner = {
   ScaleMultiplier: number;
 };
 
+export type BrickComponentData_RailFollowerFree = {
+  bAttached: boolean;
+  bFreeRotation: boolean;
+  RotationDamping: number;
+  Damping: number;
+  BranchOverride: number;
+  CurrentPosition: number;
+};
+
+export type BrickComponentData_RailFollowerRigid = {
+  bEnabled: boolean;
+  Speed: number;
+  bAttached: boolean;
+  bFreeRotation: boolean;
+  RotationDamping: number;
+  Damping: number;
+  BranchOverride: number;
+  CurrentPosition: number;
+};
+
+export type BrickComponentData_RailFollowerServo = {
+  bEnabled: boolean;
+  TargetPosition: number;
+  Power: number;
+  TopSpeed: number;
+  Exponent: number;
+  bStopped: boolean;
+  bAttached: boolean;
+  bFreeRotation: boolean;
+  RotationDamping: number;
+  Damping: number;
+  BranchOverride: number;
+  CurrentPosition: number;
+};
+
 export type BrickComponentData_ReadBrick = {};
 
 export type BrickComponentData_Rerouter = {};
@@ -972,6 +1184,45 @@ export type BrickComponentData_RigidBearing = {
   bAnglesArePercentages: boolean;
   bReversed: boolean;
   CurrentAngle: number;
+  InterpMode: number;
+  SmoothTime: number;
+  TopSpeed: number;
+};
+
+export type BrickComponentData_RigidInteractiveBearing = {
+  bToggled: boolean;
+  ClickDirection: number;
+  bOpenedClockwise: boolean;
+  OpenAngle: number;
+  ProximityTolerance: number;
+  bEnabled: boolean;
+  LockedSound: number | null;
+  bAutoClose: boolean;
+  AutoCloseTime: number;
+  OpenSound: number | null;
+  CloseSound: number | null;
+  TargetAngle: number;
+  bAnglesArePercentages: boolean;
+  bReversed: boolean;
+  CurrentAngle: number;
+  InterpMode: number;
+  SmoothTime: number;
+  TopSpeed: number;
+};
+
+export type BrickComponentData_RigidInteractiveSlider = {
+  bToggled: boolean;
+  ProximityTolerance: number;
+  bEnabled: boolean;
+  LockedSound: number | null;
+  bAutoClose: boolean;
+  AutoCloseTime: number;
+  OpenSound: number | null;
+  CloseSound: number | null;
+  TargetPosition: number;
+  bPositionsArePercentages: boolean;
+  bReversed: boolean;
+  CurrentPosition: number;
   InterpMode: number;
   SmoothTime: number;
   TopSpeed: number;
@@ -1089,9 +1340,15 @@ export type BRInventoryEntryConfig = {
 
 export type BRInventoryEntryEntity = {
   EntityType: number | null;
+  Count: number;
 };
 
 export type BRInventoryEntryNothing = {};
+
+export type BRInventoryEntryPrefab = {
+  Prefab: string;
+  Count: number;
+};
 
 export type BRInventoryEntryWeaponResourceAmounts = {
   Loaded: number;
@@ -1106,6 +1363,13 @@ export type BRQueueSecondsEntry = {
 export type BRQueueTicksEntry = {
   Data: BrdbVariant[];
   RemainingTicks: number;
+};
+
+export type BRSavedBrickColor = {
+  R: number;
+  G: number;
+  B: number;
+  A: number;
 };
 
 export type BRSavedBrickComponentTypeCounter = {
@@ -1199,6 +1463,7 @@ export type WireGraphExec = {};
 export type BCSComponentVertex_Exec_Character_AddInventoryBrick = {
   BrickAsset: number | null;
   ProceduralSize: Vector;
+  Count: number;
 };
 
 export type BCSComponentVertex_Exec_Character_AddInventoryEntry = {
@@ -1215,6 +1480,7 @@ export type BCSComponentVertex_Exec_Character_SetInventoryBrick = {
   Slot: number;
   BrickAsset: number | null;
   ProceduralSize: Vector;
+  Count: number;
 };
 
 export type BCSComponentVertex_Exec_Entity_AddLocationRotation = {
@@ -1494,6 +1760,29 @@ export type BrickComponentData_AerodynamicSurface_Directional = {
   Deflection: number;
 };
 
+export type BrickComponentData_BallJointRigid = {
+  TargetRotation: Rotator;
+  InterpMode: number;
+  SmoothTime: number;
+  TopSpeed: number;
+};
+
+export type BrickComponentData_BallJointServo = {
+  TargetRotation: Rotator;
+  bEnabled: boolean;
+  TargetAngle: number;
+  Power: number;
+  ActiveDamping: number;
+  ForceLimit: number;
+  bStopped: boolean;
+  bLimitAngle: boolean;
+  LimitAngle: number;
+  CurrentAngle: number;
+  bAnglesArePercentages: boolean;
+  bReversed: boolean;
+  Damping: number;
+};
+
 export type BrickComponentData_BrickPropertyChanger = {
   bVisibility: boolean;
   bCollisionEnabled: boolean;
@@ -1514,6 +1803,15 @@ export type BrickComponentData_Dampen = {
   Value: BrdbVariant;
   SmoothTime: number;
   Velocity: Vector4;
+};
+
+export type BrickComponentData_ExplodeWhenDestroyed = {
+  bEnabled: boolean;
+  ProjectileType: number | null;
+  SpawnOffset: Vector;
+  ScaleMultiplier: number;
+  DamageMultiplier: number;
+  Delay: number;
 };
 
 export type BrickComponentData_ExplosionSpawner = {
@@ -1628,8 +1926,21 @@ export type BrickComponentData_Joint_Wheel_Suspension = {
   bDriveWhenNotAttachedToEngine: boolean;
   bCanBrake: boolean;
   bAllowEngineSteerCorrect: boolean;
+  FrictionMultiplier: number;
   bReversed: boolean;
   Damping: number;
+};
+
+export type BrickComponentData_Pickup_Brick = {
+  BrickAsset: number | null;
+  ProceduralSize: Vector;
+  Count: number;
+  bInfinite: boolean;
+  bSpawnEnabled: boolean;
+  RespawnTime: number;
+  OffsetDistance: number;
+  Stacking: number;
+  bIgnoreOverflow: boolean;
 };
 
 export type BrickComponentData_PointLight = {
@@ -1695,6 +2006,42 @@ export type BrickComponentData_QueueTicks = {
   DataOut8: BrdbVariant;
 };
 
+export type BrickComponentData_RailFollowerMotor = {
+  bEnabled: boolean;
+  Speed: number;
+  Power: number;
+  bCanIncreaseSpeed: boolean;
+  bCanDecreaseSpeed: boolean;
+  Control_DriveAndSteer: BrickComponentWireControl_DriveAndSteer;
+  bAttached: boolean;
+  bFreeRotation: boolean;
+  RotationDamping: number;
+  Damping: number;
+  BranchOverride: number;
+  CurrentPosition: number;
+};
+
+export type BrickComponentData_RailMount = {
+  ForwardBranch: number;
+  BackwardBranch: number;
+  RailAngle: Rotator3f;
+  DetectionRange: number;
+  bTrainNearby: boolean;
+};
+
+export type BrickComponentData_RailMountPowered = {
+  bEnabled: boolean;
+  Speed: number;
+  Power: number;
+  bCanIncreaseSpeed: boolean;
+  bCanDecreaseSpeed: boolean;
+  ForwardBranch: number;
+  BackwardBranch: number;
+  RailAngle: Rotator3f;
+  DetectionRange: number;
+  bTrainNearby: boolean;
+};
+
 export type BrickComponentData_Seat_V2 = {
   ExitOffset: IntVector;
   bRollCameraInThirdPerson: boolean;
@@ -1744,6 +2091,9 @@ export type BrickComponentData_TextDisplay = {
   ShadingWidth: number;
   OutlineColor: Color;
   OutlineWidth: number;
+  BackgroundColor: Color;
+  BackgroundPadding: Vector2f;
+  BackgroundCornerRadius: number;
   ScuffWidth: number;
   GraffitiDepthLimit: number;
   GraffitiAngleLimit: number;
@@ -1761,6 +2111,8 @@ export type BrickComponentData_TextDisplay = {
   bSharpCorners: boolean;
   bSharpOutlines: boolean;
   bOverrideOutlineColor: boolean;
+  bBackground: boolean;
+  bOverrideBackgroundColor: boolean;
   bForeground: boolean;
 };
 
@@ -1785,6 +2137,7 @@ export type BrickComponentData_WeightBrick = {
 export type BrickComponentData_WheelEngine_V2 = {
   bEnabled: boolean;
   bDisableInWorldControlDiagnostics: boolean;
+  bDisableOldWheelSetupWarnings: boolean;
   bEnableManualControl: boolean;
   ManualControlMode: number;
   ManualInput_Drive: number;
@@ -1807,6 +2160,7 @@ export type BrickComponentData_WheelEngine_V2 = {
   bEnableAirBraking: boolean;
   bEnableMassBalancing: boolean;
   LiftMultiplier: number;
+  VerticalLiftMultiplier: number;
   bEnableGlideTrim: boolean;
   GlideTrimStrength: number;
   GlideTrimTargetSpeedMultiplier: number;
@@ -1860,6 +2214,7 @@ export type BRPlayerPartCustomizationV3 = {
   DecalDescriptor: number | null;
   SocketName: string;
   Colors: Color[];
+  DescriptorVersion: number;
 };
 
 export type BRSavedBrickRef = {
@@ -1877,11 +2232,110 @@ export type BRSavedComponentChunkSoA = {
   JointInitialRelativeRotations: Quat4f[];
   MicrochipBrickIndices: number[];
   MicrochipBrickGridReferences: number[];
+  WirePortLabelBrickIndices: number[];
+  WirePortLabelComponentTypeIndices: number[];
+  WirePortLabelPortIndices: number[];
+  WirePortLabels: string[];
+  WirePortLabelColors: BRSavedBrickColor[];
+  ComponentTypeVersions: number[];
+  FormatVersion: number;
+};
+
+export type BRToolColorCustomization = {
+  ToolClass: number | null;
+  OverriddenSlots: number;
+  Colors: Color[];
+};
+
+export type BCSComponentVertex_Exec_Brick_GetAsset = {
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetAtLocalPosition = {
+  Position: Vector;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetGrid = {
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetLocalPosition = {
+  Position: Vector;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetLocation = {
+  Location: Vector;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetLocationRotation = {
+  Location: Vector;
+  Rotation: Rotator;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetOrientation = {
+  Orientation: number;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetOwner = {
+  OwnerName: string;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetRotation = {
+  Rotation: Rotator;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetSize = {
+  Size: Vector;
+  Extent: Vector;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_Place = {
+  BrickAsset: number | null;
+  Position: Vector;
+  Orientation: number;
+  Size: Vector;
+  Color: LinearColor;
+  Material: number;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_SetLocalPosition = {
+  Position: Vector;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_SetLocalPositionOrientation = {
+  Position: Vector;
+  Orientation: number;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_SetOrientation = {
+  Orientation: number;
+  Brick: BRSavedBrickRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_SetSize = {
+  Size: Vector;
+  Position: Vector;
+  Brick: BRSavedBrickRef;
 };
 
 export type BCSComponentVertex_Exec_BrickComponentBase = {
   Brick: BRSavedBrickRef;
   ComponentType: number | null;
+};
+
+export type BCSComponentVertex_Exec_BrickEditBase = {
+  Brick: BRSavedBrickRef;
 };
 
 export type BCSComponentVertex_Exec_Character_AddInventoryItemAdv = {
@@ -1913,14 +2367,14 @@ export type BCSComponentVertex_Exec_Character_SetInventoryItemAdv = {
 
 export type BCSComponentVertex_Exec_GetBrickProperty = {
   Value: BrdbVariant;
-  Brick: BRSavedBrickRef;
   Property: number;
+  Brick: BRSavedBrickRef;
 };
 
 export type BCSComponentVertex_Exec_SetBrickProperty = {
   Value: BrdbVariant;
-  Brick: BRSavedBrickRef;
   Property: number;
+  Brick: BRSavedBrickRef;
 };
 
 export type BCSComponentVertex_Exec_Sweep = {
@@ -1938,6 +2392,7 @@ export type BCSComponentVertex_Exec_Sweep = {
   bDetectPlayers4: boolean;
   bDetectPhysics: boolean;
   bDetectMap: boolean;
+  bDetectDrops: boolean;
   HitLocation: Vector;
   HitNormal: Vector;
   HitDistance: number;
@@ -1959,6 +2414,7 @@ export type BCSComponentVertex_Exec_SweepSimple = {
   bDetectPlayers4: boolean;
   bDetectPhysics: boolean;
   bDetectMap: boolean;
+  bDetectDrops: boolean;
   HitLocation: Vector;
   HitNormal: Vector;
   HitDistance: number;
@@ -1966,8 +2422,9 @@ export type BCSComponentVertex_Exec_SweepSimple = {
   HitColor: LinearColor;
 };
 
-export type BrickComponentData_ItemSpawn = {
+export type BrickComponentData_Pickup_Item = {
   PickupClass: number | null;
+  ItemCount: number;
   bPickupEnabled: boolean;
   bPickupRespawnOnMinigameReset: boolean;
   PickupMinigameResetRespawnDelay: number;
@@ -1993,14 +2450,18 @@ export type BrickComponentData_ItemSpawn = {
   PickupBobSpeed: number;
   PickupBobHeight: number;
   PickupAnimationPhase: number;
+  Stacking: number;
+  bIgnoreOverflow: boolean;
 };
 
 export type BRInventoryEntryBrick = {
   BrickType: BrickTypeNetWrapper;
+  Count: number;
 };
 
 export type BRInventoryEntryItem = {
   ItemType: number | null;
+  Count: number;
   bOverrideColors: boolean;
   MeshColors: Color[];
   DamageMultiplier: number;
@@ -2021,6 +2482,8 @@ export type BRInventoryEntryPlan = {
 
 export type BRPlayerAvatarCustomizationV3 = {
   Parts: BRPlayerPartCustomizationV3[];
+  ToolSkins: (number | null)[];
+  ToolColors: BRToolColorCustomization[];
 };
 
 export type BRSavedComponentRef = {
@@ -2172,6 +2635,19 @@ export type BCSComponentVertex_Exec_ArrayVar_Swap = {
   ArrayVarRef: BRSavedComponentRef;
 };
 
+export type BCSComponentVertex_Exec_Brick_GetComponents = {
+  Brick: BRSavedBrickRef;
+  ArrayVarRef: BRSavedComponentRef;
+};
+
+export type BCSComponentVertex_Exec_Brick_GetInBox = {
+  Min: Vector;
+  Max: Vector;
+  Count: number;
+  bTruncated: boolean;
+  ArrayVarRef: BRSavedComponentRef;
+};
+
 export type BCSComponentVertex_Exec_BrickComponent = {
   Component: BRSavedComponentRef;
   Brick: BRSavedBrickRef;
@@ -2182,6 +2658,11 @@ export type BCSComponentVertex_Exec_Character_SetInventoryEntry = {
   Slot: number;
   Entry: BRInventoryEntryConfig;
   EntryPlan: BRInventoryEntryPlan;
+};
+
+export type BCSComponentVertex_Exec_Component_GetBrick = {
+  Component: BRSavedComponentRef;
+  Brick: BRSavedBrickRef;
 };
 
 export type BCSComponentVertex_Exec_Gamemode_FillArrayFromPlayers = {
@@ -2312,6 +2793,10 @@ export type BrickComponentData_BotSpawn = {
   MoveTarget: Vector;
   MovementGoalDummy: BrickComponentWirePortControl_TeleportDestination;
   BotName: string;
+  BotScale: number;
+  bInteractable: boolean;
+  bNearbyInteractable: boolean;
+  bShowNametag: boolean;
   Skin: BRPlayerAvatarCustomizationV3;
   bColorsAreLinear: boolean;
   TeamCollisionChannel: number;
@@ -2320,6 +2805,7 @@ export type BrickComponentData_BotSpawn = {
   bTeamCollision2: boolean;
   bTeamCollision3: boolean;
   BotWeapon: number | null;
+  BotAI: number | null;
 };
 
 /** Component type name -> data struct shape, for editor completion. */
@@ -2327,6 +2813,7 @@ export type ComponentTypeDataMap = {
   BrickComponentType_AerodynamicSurface: BrickComponentData_AerodynamicSurface_Directional;
   BrickComponentType_ArrayVar: BrickComponentData_ArrayVar;
   BrickComponentType_AudioReference: BrickComponentData_AudioReference;
+  BrickComponentType_BotAIReference: BrickComponentData_BotAIReference;
   BrickComponentType_BrickAssetReference: BrickComponentData_BrickAssetReference;
   BrickComponentType_BufferSeconds: BrickComponentData_BufferSeconds;
   BrickComponentType_BufferTicks: BrickComponentData_BufferTicks;
@@ -2336,6 +2823,7 @@ export type ComponentTypeDataMap = {
   BrickComponentType_CallableEntry_Function: BrickComponentData_CallableEntry_Function;
   BrickComponentType_Clock: BrickComponentData_Clock;
   BrickComponentType_Dampen: BrickComponentData_Dampen;
+  BrickComponentType_Draggable: BrickComponentData_Draggable;
   BrickComponentType_EntityTypeReference: BrickComponentData_EntityTypeReference;
   BrickComponentType_Event_ChatCommand: BrickComponentData_Event_ChatCommand;
   BrickComponentType_Event_Custom: BrickComponentData_Event_Custom;
@@ -2354,6 +2842,8 @@ export type ComponentTypeDataMap = {
   BrickComponentType_Event_WholeGridInteracted: BrickComponentData_Event_WholeGridInteracted;
   BrickComponentType_Event_WholeGridTargeted: BrickComponentData_Event_WholeGridTargeted;
   BrickComponentType_Exec_AddComponent: BCSComponentVertex_Exec_BrickComponent;
+  BrickComponentType_Exec_AddPlayerRule: BCSComponentVertex_Exec_PlayerRuleBase;
+  BrickComponentType_Exec_AddTeamRule: BCSComponentVertex_Exec_TeamRuleBase;
   BrickComponentType_Exec_ArrayVar_Append: BCSComponentVertex_Exec_ArrayVar_Append;
   BrickComponentType_Exec_ArrayVar_Average: BCSComponentVertex_Exec_ArrayVar_Average;
   BrickComponentType_Exec_ArrayVar_Clear: BCSComponentVertex_Exec_ArrayVar_Clear;
@@ -2379,6 +2869,24 @@ export type ComponentTypeDataMap = {
   BrickComponentType_Exec_ArrayVar_Sum: BCSComponentVertex_Exec_ArrayVar_Sum;
   BrickComponentType_Exec_ArrayVar_Swap: BCSComponentVertex_Exec_ArrayVar_Swap;
   BrickComponentType_Exec_Branch: BCSComponentVertex_Exec_Branch;
+  BrickComponentType_Exec_Brick_Delete: BCSComponentVertex_Exec_BrickEditBase;
+  BrickComponentType_Exec_Brick_GetAsset: BCSComponentVertex_Exec_Brick_GetAsset;
+  BrickComponentType_Exec_Brick_GetAtLocalPosition: BCSComponentVertex_Exec_Brick_GetAtLocalPosition;
+  BrickComponentType_Exec_Brick_GetComponents: BCSComponentVertex_Exec_Brick_GetComponents;
+  BrickComponentType_Exec_Brick_GetGrid: BCSComponentVertex_Exec_Brick_GetGrid;
+  BrickComponentType_Exec_Brick_GetInBox: BCSComponentVertex_Exec_Brick_GetInBox;
+  BrickComponentType_Exec_Brick_GetLocalPosition: BCSComponentVertex_Exec_Brick_GetLocalPosition;
+  BrickComponentType_Exec_Brick_GetLocation: BCSComponentVertex_Exec_Brick_GetLocation;
+  BrickComponentType_Exec_Brick_GetLocationRotation: BCSComponentVertex_Exec_Brick_GetLocationRotation;
+  BrickComponentType_Exec_Brick_GetOrientation: BCSComponentVertex_Exec_Brick_GetOrientation;
+  BrickComponentType_Exec_Brick_GetOwner: BCSComponentVertex_Exec_Brick_GetOwner;
+  BrickComponentType_Exec_Brick_GetRotation: BCSComponentVertex_Exec_Brick_GetRotation;
+  BrickComponentType_Exec_Brick_GetSize: BCSComponentVertex_Exec_Brick_GetSize;
+  BrickComponentType_Exec_Brick_Place: BCSComponentVertex_Exec_Brick_Place;
+  BrickComponentType_Exec_Brick_SetLocalPosition: BCSComponentVertex_Exec_Brick_SetLocalPosition;
+  BrickComponentType_Exec_Brick_SetLocalPositionOrientation: BCSComponentVertex_Exec_Brick_SetLocalPositionOrientation;
+  BrickComponentType_Exec_Brick_SetOrientation: BCSComponentVertex_Exec_Brick_SetOrientation;
+  BrickComponentType_Exec_Brick_SetSize: BCSComponentVertex_Exec_Brick_SetSize;
   BrickComponentType_Exec_CallableBreak: BCSComponentVertex_Exec_CallableBreak;
   BrickComponentType_Exec_Character_AddInventoryBrick: BCSComponentVertex_Exec_Character_AddInventoryBrick;
   BrickComponentType_Exec_Character_AddInventoryEntity: BCSComponentVertex_Exec_Character_AddInventoryEntity;
@@ -2397,6 +2905,7 @@ export type ComponentTypeDataMap = {
   BrickComponentType_Exec_Character_IncDamage: BCSComponentVertex_Exec_Character_IncDamage;
   BrickComponentType_Exec_Character_IncWeaponChamberAmmo: BCSComponentVertex_Exec_Character_IncWeaponChamberAmmo;
   BrickComponentType_Exec_Character_SetAmmo: BCSComponentVertex_Exec_Character_SetAmmo;
+  BrickComponentType_Exec_Character_SetBotAI: BCSComponentVertex_Exec_Character_SetBotAI;
   BrickComponentType_Exec_Character_SetDamage: BCSComponentVertex_Exec_Character_SetDamage;
   BrickComponentType_Exec_Character_SetInventoryBrick: BCSComponentVertex_Exec_Character_SetInventoryBrick;
   BrickComponentType_Exec_Character_SetInventoryEntity: BCSComponentVertex_Exec_Character_SetInventoryEntity;
@@ -2407,6 +2916,7 @@ export type ComponentTypeDataMap = {
   BrickComponentType_Exec_Character_SetTempPermission: BCSComponentVertex_Exec_Character_SetTempPermission;
   BrickComponentType_Exec_Character_SetWeaponChamberAmmo: BCSComponentVertex_Exec_Character_SetWeaponChamberAmmo;
   BrickComponentType_Exec_Character_ShowHint: BCSComponentVertex_Exec_Character_ShowHint;
+  BrickComponentType_Exec_Component_GetBrick: BCSComponentVertex_Exec_Component_GetBrick;
   BrickComponentType_Exec_Cycle: BCSComponentVertex_Exec_Cycle;
   BrickComponentType_Exec_Entity_AddLocationRotation: BCSComponentVertex_Exec_Entity_AddLocationRotation;
   BrickComponentType_Exec_Entity_AddVelocity: BCSComponentVertex_Exec_Entity_AddVelocity;
@@ -2415,6 +2925,7 @@ export type ComponentTypeDataMap = {
   BrickComponentType_Exec_Entity_DestroySpawnedPrefab: BCSComponentVertex_Exec_Entity_DestroySpawnedPrefab;
   BrickComponentType_Exec_Entity_GetAngularVelocity: BCSComponentVertex_Exec_Entity_GetAngularVelocity;
   BrickComponentType_Exec_Entity_GetCustomProperty: BCSComponentVertex_Exec_Entity_GetCustomProperty;
+  BrickComponentType_Exec_Entity_GetDropContents: BCSComponentVertex_Exec_Entity_GetDropContents;
   BrickComponentType_Exec_Entity_GetLinearVelocity: BCSComponentVertex_Exec_Entity_GetLinearVelocity;
   BrickComponentType_Exec_Entity_GetLocation: BCSComponentVertex_Exec_Entity_GetLocation;
   BrickComponentType_Exec_Entity_GetLocationRotation: BCSComponentVertex_Exec_Entity_GetLocationRotation;
@@ -2466,6 +2977,10 @@ export type ComponentTypeDataMap = {
   BrickComponentType_Exec_GetEnvironmentProperty: BCSComponentVertex_Exec_GetEnvironmentProperty;
   BrickComponentType_Exec_GetInputs: BCSComponentVertex_Exec_GetInputs;
   BrickComponentType_Exec_GetOwnTransform: BCSComponentVertex_Exec_GetOwnTransform;
+  BrickComponentType_Exec_GetPlayerRuleProperty: BCSComponentVertex_Exec_GetPlayerRuleProperty;
+  BrickComponentType_Exec_GetTeamRuleProperty: BCSComponentVertex_Exec_GetTeamRuleProperty;
+  BrickComponentType_Exec_HasPlayerRule: BCSComponentVertex_Exec_HasPlayerRule;
+  BrickComponentType_Exec_HasTeamRule: BCSComponentVertex_Exec_HasTeamRule;
   BrickComponentType_Exec_MapVar_Clear: BCSComponentVertex_Exec_MapVar_Clear;
   BrickComponentType_Exec_MapVar_CopyFrom: BCSComponentVertex_Exec_MapVar_CopyFrom;
   BrickComponentType_Exec_MapVar_Get: BCSComponentVertex_Exec_MapVar_Get;
@@ -2497,11 +3012,15 @@ export type ComponentTypeDataMap = {
   BrickComponentType_Exec_PrintToConsole: BCSComponentVertex_Exec_PrintToConsole;
   BrickComponentType_Exec_Random: BCSComponentVertex_Exec_Random;
   BrickComponentType_Exec_RemoveComponent: BCSComponentVertex_Exec_BrickComponentBase;
+  BrickComponentType_Exec_RemovePlayerRule: BCSComponentVertex_Exec_PlayerRuleBase;
+  BrickComponentType_Exec_RemoveTeamRule: BCSComponentVertex_Exec_TeamRuleBase;
   BrickComponentType_Exec_SendCustomEvent: BCSComponentVertex_Exec_SendCustomEvent;
   BrickComponentType_Exec_SendCustomEventGlobal: BCSComponentVertex_Exec_SendCustomEvent;
   BrickComponentType_Exec_SetBrickProperty: BCSComponentVertex_Exec_SetBrickProperty;
   BrickComponentType_Exec_SetComponentProperty: BCSComponentVertex_Exec_SetComponentProperty;
   BrickComponentType_Exec_SetEnvironmentProperty: BCSComponentVertex_Exec_SetEnvironmentProperty;
+  BrickComponentType_Exec_SetPlayerRuleProperty: BCSComponentVertex_Exec_SetPlayerRuleProperty;
+  BrickComponentType_Exec_SetTeamRuleProperty: BCSComponentVertex_Exec_SetTeamRuleProperty;
   BrickComponentType_Exec_SpawnExplosion: BCSComponentVertex_Exec_SpawnExplosion;
   BrickComponentType_Exec_SpawnExplosionAt: BCSComponentVertex_Exec_SpawnExplosionAt;
   BrickComponentType_Exec_Sweep: BCSComponentVertex_Exec_Sweep;
@@ -2513,6 +3032,7 @@ export type ComponentTypeDataMap = {
   BrickComponentType_Exec_Var_Set: BCSComponentVertex_Exec_Var_Set;
   BrickComponentType_Exec_Zone_GetEntities: BCSComponentVertex_Exec_Zone_GetEntities;
   BrickComponentType_Exec_Zone_GetPlayers: BCSComponentVertex_Exec_Zone_GetPlayers;
+  BrickComponentType_ExplodeWhenDestroyed: BrickComponentData_ExplodeWhenDestroyed;
   BrickComponentType_ExplosionSpawner: BrickComponentData_ExplosionSpawner;
   BrickComponentType_Expr_BitwiseAND: BCSComponentVertex_Expr_IntInt_Int;
   BrickComponentType_Expr_BitwiseBitCount: BCSComponentVertex_Expr_Int_Int;
@@ -2652,16 +3172,31 @@ export type ComponentTypeDataMap = {
   BrickComponentType_Internal_CharacterZoneEvent_Left: BrickComponentData_Internal_CharacterZoneEvent;
   BrickComponentType_Internal_EntityZoneEvent_Entered: BrickComponentData_Internal_EntityZoneEvent;
   BrickComponentType_Internal_EntityZoneEvent_Left: BrickComponentData_Internal_EntityZoneEvent;
+  BrickComponentType_Internal_Joint_Ball: BrickComponentData_BallJoint;
+  BrickComponentType_Internal_Joint_Ball_Motor: BrickComponentData_BallJointMotor;
+  BrickComponentType_Internal_Joint_Ball_Rigid: BrickComponentData_BallJointRigid;
+  BrickComponentType_Internal_Joint_Ball_Servo: BrickComponentData_BallJointServo;
+  BrickComponentType_Internal_Joint_InteractiveBearing: BrickComponentData_InteractiveBearing;
+  BrickComponentType_Internal_Joint_InteractiveSlider: BrickComponentData_InteractiveSlider;
+  BrickComponentType_Internal_Joint_RigidInteractiveBearing: BrickComponentData_RigidInteractiveBearing;
+  BrickComponentType_Internal_Joint_RigidInteractiveSlider: BrickComponentData_RigidInteractiveSlider;
   BrickComponentType_Internal_MicrochipInput: BrickComponentData_Internal_MicrochipInput;
   BrickComponentType_Internal_MicrochipOutput: BrickComponentData_Internal_MicrochipOutput;
   BrickComponentType_Internal_ProjectileZoneEvent_Entered: BrickComponentData_Internal_ProjectileZoneEvent;
   BrickComponentType_Internal_ProjectileZoneEvent_Left: BrickComponentData_Internal_ProjectileZoneEvent;
+  BrickComponentType_Internal_RailFollower: BrickComponentData_RailFollowerFree;
+  BrickComponentType_Internal_RailFollower_Motor: BrickComponentData_RailFollowerMotor;
+  BrickComponentType_Internal_RailFollower_Rigid: BrickComponentData_RailFollowerRigid;
+  BrickComponentType_Internal_RailFollower_Servo: BrickComponentData_RailFollowerServo;
+  BrickComponentType_Internal_RailMount: BrickComponentData_RailMount;
+  BrickComponentType_Internal_RailMount_Powered: BrickComponentData_RailMountPowered;
   BrickComponentType_Internal_ReadBrickGrid: BrickComponentData_Internal_ReadBrickGrid;
   BrickComponentType_Internal_TeleportDestination: BrickComponentData_TeleportDestination;
   BrickComponentType_Internal_ZoneEvent_BrickChanged: BrickComponentData_Internal_BrickZoneEvent;
   BrickComponentType_Internal_ZoneEvent_BrickRemoved: BrickComponentData_Internal_BrickZoneEvent;
   BrickComponentType_ItemReference: BrickComponentData_ItemReference;
   BrickComponentType_MapVar: BrickComponentData_MapVar;
+  BrickComponentType_MusicReference: BrickComponentData_MusicReference;
   BrickComponentType_OneShotAudioReference: BrickComponentData_OneShotAudioReference;
   BrickComponentType_ParticleReference: BrickComponentData_ParticleReference;
   BrickComponentType_PickupReference: BrickComponentData_PickupReference;
@@ -2711,8 +3246,11 @@ export type ComponentTypeDataMap = {
   Component_Internal_Thruster: BrickComponentData_Thruster;
   Component_Internal_WeightBrick: BrickComponentData_WeightBrick;
   Component_Internal_WheelEngine: BrickComponentData_WheelEngine_V2;
-  Component_ItemSpawn: BrickComponentData_ItemSpawn;
   Component_OneShotAudioEmitter: BrickComponentData_OneShotAudioEmitter;
+  Component_Pickup_Brick: BrickComponentData_Pickup_Brick;
+  Component_Pickup_Entity: BrickComponentData_Pickup_Entity;
+  Component_Pickup_Item: BrickComponentData_Pickup_Item;
+  Component_Pickup_Prefab: BrickComponentData_Pickup_Prefab;
   Component_PointLight: BrickComponentData_PointLight;
   Component_ProjectileSpawner: BrickComponentData_ProjectileSpawner;
   Component_SpawnPoint: BrickComponentData_SpawnPoint;

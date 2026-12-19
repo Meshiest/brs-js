@@ -433,3 +433,30 @@ describe('EA3 regressions', () => {
     expect(Array.from(encode(s, 'S', value))).toEqual([3, 0xff, 9]);
   });
 });
+
+describe('enums', () => {
+  const schema = BrdbSchema.fromText(
+    'enum Flag {\n    Flag::A = 1,\n    Flag::B = 2,\n    Flag::C = 4,\n    Flag::Flag_MAX = 8,\n}\n' +
+      'enum Indexed {\n    Indexed::A = 0,\n    Indexed::B = 1,\n}\n' +
+      'struct S {\n    Mask: Flag,\n    Kind: Indexed,\n}\n'
+  );
+
+  test('a bit-flag enum holds a mask of its flags', () => {
+    for (const value of [
+      { Mask: 7, Kind: 1 },
+      { Mask: 0, Kind: 0 },
+    ]) {
+      const bin = encode(schema, 'S', value);
+      expect(schema.decode(bin, 'S')).toEqual(value);
+    }
+  });
+
+  test('the _MAX bit and out-of-range indices are rejected', () => {
+    expect(() => schema.decode(bytes(0x08, 0x00), 'S')).toThrow(RangeError);
+    expect(() => schema.decode(bytes(0x01, 0x02), 'S')).toThrow(RangeError);
+    expect(() => schema.encode('S', { Mask: 8, Kind: 0 })).toThrow(RangeError);
+    expect(() =>
+      new WritePlanner(schema).encode('S', { Mask: 1, Kind: 2 })
+    ).toThrow(RangeError);
+  });
+});

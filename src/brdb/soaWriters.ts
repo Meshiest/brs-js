@@ -8,6 +8,10 @@
 // generic writer, which reads the shape it was given. Both paths must produce
 // identical bytes; test/brdb/soaWriters.test.ts asserts that differentially.
 import { ByteWriter } from './bytes';
+import {
+  BRICK_CHUNK_FORMAT_VERSION,
+  WIRE_CHUNK_FORMAT_VERSION,
+} from './componentVersion';
 import { mpArrayHeader, mpBinHeader, mpBool, mpInt, mpUint } from './msgpack';
 import { BrdbSchema, PropDesc, structShapeMatches } from './schema';
 
@@ -29,6 +33,7 @@ export function brickChunkSchemaIsStandard(schema: BrdbSchema): boolean {
       ['BrickTypeIndices', arr('u32')],
       ['OwnerIndices', arr('u32')],
       ['OriginalOwnerIndices', arr('u32')],
+      ['AssemblyIds', arr('u32')],
       ['RelativePositions', flat('BRSavedRelativeBrickPosition')],
       ['Orientations', flat('u8')],
       ['CollisionFlags_Player', ty('BRSavedBitFlags')],
@@ -38,10 +43,12 @@ export function brickChunkSchemaIsStandard(schema: BrdbSchema): boolean {
       ['CollisionFlags_Weapon', ty('BRSavedBitFlags')],
       ['CollisionFlags_Interaction', ty('BRSavedBitFlags')],
       ['CollisionFlags_Physics', ty('BRSavedBitFlags')],
+      ['IndestructibleFlags', ty('BRSavedBitFlags')],
       ['VisibilityFlags', ty('BRSavedBitFlags')],
       ['MaterialIndices', flat('u8')],
       ['ColorsAndAlphas', flat('BRSavedBrickColor')],
       ['bColorsAreLinear', ty('bool')],
+      ['FormatVersion', ty('u32')],
     ]) &&
     structShapeMatches(schema, 'BRSavedBrickSizeCounter', [
       ['AssetIndex', ty('u32')],
@@ -81,6 +88,7 @@ export function wireChunkSchemaIsStandard(schema: BrdbSchema): boolean {
       ['RemoteWireTargets', arr('BRSavedWirePortTarget')],
       ['LocalWireTargets', arr('BRSavedWirePortTarget')],
       ['PendingPropagationFlags', ty('BRSavedBitFlags')],
+      ['FormatVersion', ty('u32')],
     ]) &&
     structShapeMatches(schema, 'BRSavedRemoteWirePortSource', [
       ['GridPersistentIndex', ty('u32')],
@@ -107,9 +115,11 @@ export interface BrickChunkColumns {
   typeIndices: number[];
   ownerIndices: number[];
   originalOwnerIndices: number[];
+  /** empty when no brick in the chunk has an assembly, else one per brick */
+  assemblyIds: number[];
   relPositions: { X: number; Y: number; Z: number }[];
   orientations: number[];
-  /** the eight packed boolean columns, in schema order */
+  /** the nine packed boolean columns, in schema order */
   bitColumns: readonly number[][];
   materialIndices: number[];
   colors: { R: number; G: number; B: number; A: number }[];
@@ -145,6 +155,7 @@ export function writeBrickChunk(
     cols.typeIndices,
     cols.ownerIndices,
     cols.originalOwnerIndices,
+    cols.assemblyIds,
   ]) {
     mpArrayHeader(w, column.length);
     for (let i = 0; i < column.length; i++) mpUint(w, column[i]);
@@ -172,6 +183,7 @@ export function writeBrickChunk(
     w.u8(c.A);
   }
   mpBool(w, false); // new saves always store sRGB
+  mpUint(w, BRICK_CHUNK_FORMAT_VERSION);
 }
 
 /** One wire endpoint row; remote sources carry the extra grid + chunk. */
@@ -217,4 +229,5 @@ export function writeWireChunk(w: ByteWriter, rows: WireChunkRows): void {
   writePortRows(w, rows.localTargets);
   // PendingPropagationFlags is always empty on a freshly written world.
   writeFlagBytes(w, []);
+  mpUint(w, WIRE_CHUNK_FORMAT_VERSION);
 }

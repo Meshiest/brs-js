@@ -17,8 +17,17 @@
 // - ComponentsShared.schema and the component chunks: data is re-encoded
 //   into the current structs.
 // - brick chunks: only those holding a brick whose asset changed index.
+// - metadata and game mode files: moved to their current paths, and
+//   bundle.json written again in the current form.
+//
+// Embedded prefabs (Prefabs/Uploads/*.brz) are kept as they are; the game
+// upgrades them when they are placed.
 import { writeBrzContainer } from './brz';
 import { ByteWriter } from './bytes';
+import {
+  COMPONENT_CHUNK_FORMAT_VERSION,
+  componentVersion,
+} from './componentVersion';
 import {
   COMPONENT_STRUCT_DEFAULTS,
   COMPONENT_TYPE_STRUCTS,
@@ -28,6 +37,7 @@ import { MIGRATION_STEPS } from './migrations';
 import { file, folder, PendingEntry, PendingNode } from './pending';
 import { WorldReader } from './reader';
 import { BrdbSchema, BrdbValue, embeddedSchema } from './schema';
+import { BundleLayout, parseBundleJson, serializeBundleJson } from './world';
 
 /** One breaking game update: how to recognise a save written before it, and
  * what to rename and reshape to bring the save past it. */
@@ -35,11 +45,7 @@ export interface MigrationStep {
   /** Short identifier, e.g. "ea3". */
   readonly name: string;
   readonly description: string;
-  /** Every condition given must hold for the save's ComponentsShared.schema. */
-  readonly detect: {
-    readonly componentSchemaFormat?: 'EA3' | 'Latest';
-    readonly componentSchemaHasStruct?: string;
-  };
+  readonly detect: MigrationDetect;
   readonly componentTypes?: {
     /** [from, to] prefix replacements, tried in order after `renames`. */
     readonly prefixes?: readonly (readonly [string, string])[];
@@ -50,6 +56,17 @@ export interface MigrationStep {
     readonly renames?: Readonly<Record<string, string>>;
     /** Basic gate bricks replaced by a procedural gate brick. */
     readonly toGate?: Readonly<Record<string, string>>;
+    /** Basic bricks replaced by a procedural brick of a given size (half
+     * extents). */
+    readonly toProcedural?: Readonly<
+      Record<
+        string,
+        {
+          readonly asset: string;
+          readonly size: readonly [number, number, number];
+        }
+      >
+    >;
   };
   /** Renamed data fields; `component` is the type's name after the step. */
   readonly fields?: readonly {
@@ -59,6 +76,67 @@ export interface MigrationStep {
   }[];
   /** Named value conversions (see VALUE_RULES). */
   readonly values?: readonly string[];
+  /** Files the step moves, by path prefix. */
+  readonly files?: {
+    /** [from, to] path prefix replacements; a file takes the first match. */
+    readonly moves?: readonly (readonly [string, string])[];
+    /** Lower-case the paths of moved files. */
+    readonly lowercase?: boolean;
+    /** Write bundle.json again in the current form. */
+    readonly rewriteBundleJson?: boolean;
+  };
+  /** Renamed external assets (the GlobalData asset table), by asset type
+   * then old name. null marks an asset the game removed; it keeps its name,
+   * and the game drops references to it when it loads the world. */
+  readonly externalAssets?: Readonly<
+    Record<string, Readonly<Record<string, string | null>>>
+  >;
+  /** Renamed enum values, by enum then old value name (without the
+   * `Enum::` prefix). Every enum value is matched to the current schema by
+   * name, as the game does, so values whose name did not change need no
+   * entry even when their number did. */
+  readonly enumValues?: Readonly<
+    Record<string, Readonly<Record<string, string>>>
+  >;
+  /** The version the step brings component types to, by type name. Types no
+   * step names are at version 1. */
+  readonly componentVersions?: Readonly<Record<string, number>>;
+  /** The factors of the `textLineHeight` value conversion. */
+  readonly textLineHeight?: {
+    /** The font of a text display with no font set, or one the table does
+     * not have. */
+    readonly defaultFont: string;
+    /** The typeface names (EBRTextTypeface values) in the order of each
+     * font's factors. */
+    readonly typefaces: readonly string[];
+    /** Factors by font asset name, one per typeface. */
+    readonly fonts: Readonly<Record<string, readonly number[]>>;
+  };
+  /** The fields the `assetDefaults` value conversion fills, by data struct
+   * then field: the [asset type, asset name] a field the stored data lacks
+   * takes. */
+  readonly assetDefaults?: Readonly<
+    Record<string, Readonly<Record<string, readonly [string, string]>>>
+  >;
+}
+
+/** How to recognise a save from before a step: every condition given must
+ * hold. */
+export interface MigrationDetect {
+  /** The ComponentsShared.schema container format. */
+  readonly componentSchemaFormat?: 'EA3' | 'Latest';
+  /** A struct only saves from before the step declare. */
+  readonly componentSchemaHasStruct?: string;
+  /** A `Struct.Field` that only saves from the step on declare. */
+  readonly componentSchemaLacksField?: string;
+  /** An `Enum::Value` only saves from before the step declare. */
+  readonly componentSchemaHasEnumValue?: string;
+  /** Where the save keeps its metadata files. */
+  readonly bundleLayout?: BundleLayout;
+  /** Detections of which at least one must hold, when given. Saves the game
+   * writes declare every struct and enum, but brdb and brs-js write only the
+   * ones a world uses, so one condition may not show in them. */
+  readonly anyOf?: readonly MigrationDetect[];
 }
 
 /** What an older brick asset becomes. */
@@ -67,25 +145,65 @@ export type BrickMigration =
   | {
       kind: 'procedural';
       asset: string;
-      /** The gate's largest size, which exposes every port. */
+      /** A gate's largest size, which exposes every port, or the size the
+       * step gives any other brick. */
       size: { x: number; y: number; z: number };
     };
 
-/** Whether a save whose component schema is `components` was written before
- * `step`. */
+/** Whether a save was written before `step`, from its component schema
+ * (null for a bundle without a world, such as a mod) and the layout of its
+ * metadata files. */
 export function stepDetects(
   step: MigrationStep,
-  components: BrdbSchema
+  components: BrdbSchema | null,
+  layout: BundleLayout
 ): boolean {
-  const { componentSchemaFormat, componentSchemaHasStruct } = step.detect;
+  return detectHolds(step.detect, components, layout);
+}
+
+function detectHolds(
+  detect: MigrationDetect,
+  components: BrdbSchema | null,
+  layout: BundleLayout
+): boolean {
+  const {
+    componentSchemaFormat,
+    componentSchemaHasStruct,
+    componentSchemaLacksField,
+    componentSchemaHasEnumValue,
+    bundleLayout,
+    anyOf,
+  } = detect;
   if (
     componentSchemaFormat !== undefined &&
-    components.sourceFormat !== componentSchemaFormat
+    components?.sourceFormat !== componentSchemaFormat
   )
     return false;
   if (
     componentSchemaHasStruct !== undefined &&
-    !components.structs.has(componentSchemaHasStruct)
+    !components?.structs.has(componentSchemaHasStruct)
+  )
+    return false;
+  if (componentSchemaLacksField !== undefined) {
+    const dot = componentSchemaLacksField.indexOf('.');
+    const struct = components?.structs.get(
+      componentSchemaLacksField.slice(0, dot)
+    );
+    const field = componentSchemaLacksField.slice(dot + 1);
+    if (dot === -1 || !struct || struct.has(field)) return false;
+  }
+  if (componentSchemaHasEnumValue !== undefined) {
+    const sep = componentSchemaHasEnumValue.indexOf('::');
+    const values = components?.enums.get(
+      componentSchemaHasEnumValue.slice(0, sep)
+    );
+    if (sep === -1 || !values?.has(componentSchemaHasEnumValue)) return false;
+  }
+  if (bundleLayout !== undefined && bundleLayout !== layout) return false;
+  if (
+    anyOf !== undefined &&
+    anyOf.length > 0 &&
+    !anyOf.some(d => detectHolds(d, components, layout))
   )
     return false;
   return true;
@@ -97,16 +215,114 @@ export function pendingSteps(
   reader: WorldReader,
   steps: readonly MigrationStep[] = MIGRATION_STEPS
 ): readonly MigrationStep[] {
-  const components = reader.schema(
-    `World/${reader.worldId}/Bricks/ComponentsShared.schema`
-  );
-  const i = steps.findIndex(s => stepDetects(s, components));
+  const path = `World/${reader.worldId}/Bricks/ComponentsShared.schema`;
+  const components = reader.fs.findFileByPath(path)
+    ? reader.schema(path)
+    : null;
+  const layout = reader.bundleLayout();
+  const i = steps.findIndex(s => stepDetects(s, components, layout));
   return i === -1 ? [] : steps.slice(i);
 }
 
 /** Whether a world is in an older save format. */
 export function needsMigration(reader: WorldReader): boolean {
   return pendingSteps(reader).length > 0;
+}
+
+/** The current name of an external asset (an entry of the GlobalData asset
+ * table, such as BRItemBase Weapon_Pistol) from any older format: null when
+ * the game removed it. Names that did not change are returned as they are. */
+export function migrateExternalAsset(
+  assetType: string,
+  name: string,
+  steps: readonly MigrationStep[] = MIGRATION_STEPS
+): string | null {
+  let current = name;
+  for (const step of steps) {
+    const table = step.externalAssets?.[assetType];
+    if (!table || !Object.prototype.hasOwnProperty.call(table, current))
+      continue;
+    const to = table[current];
+    if (to === null) return null;
+    current = to;
+  }
+  return current;
+}
+
+/** Where `step` moves the file at `path`, or undefined when it stays. */
+export function migrateFilePath(
+  step: MigrationStep,
+  path: string
+): string | undefined {
+  for (const [from, to] of step.files?.moves ?? []) {
+    if (!path.startsWith(from)) continue;
+    const moved = to + path.slice(from.length);
+    return step.files?.lowercase ? moved.toLowerCase() : moved;
+  }
+  return undefined;
+}
+
+/** Move the files the steps move (metadata and game mode files) and write
+ * bundle.json again when a step asks for it. */
+function migrateFiles(
+  tree: PendingEntry[],
+  steps: readonly MigrationStep[]
+): PendingEntry[] {
+  // Only root entries a step could move are taken apart.
+  const touched = (name: string) =>
+    steps.some(s =>
+      (s.files?.moves ?? []).some(
+        ([from]) =>
+          from.startsWith(name) &&
+          (from.length === name.length || from[name.length] === '/')
+      )
+    );
+  const files: [string, PendingNode][] = [];
+  const flatten = (path: string, node: PendingNode) => {
+    if (node.type === 'folder')
+      for (const [n, c] of node.children) flatten(`${path}/${n}`, c);
+    else files.push([path, node]);
+  };
+  const kept: PendingEntry[] = [];
+  for (const [name, node] of tree) {
+    if (touched(name)) flatten(name, node);
+    else kept.push([name, node]);
+  }
+  const root: PendingEntry[] = [];
+  const insert = (
+    children: PendingEntry[],
+    path: string,
+    node: PendingNode
+  ) => {
+    const slash = path.indexOf('/');
+    if (slash === -1) {
+      children.push([path, node]);
+      return;
+    }
+    const name = path.slice(0, slash);
+    let entry = children.find(([n]) => n === name);
+    if (!entry) children.push((entry = [name, folder([])]));
+    const dir = entry[1];
+    if (dir.type === 'folder')
+      insert(dir.children, path.slice(slash + 1), node);
+  };
+  for (const [path, node] of files) {
+    let at = path;
+    for (const step of steps) at = migrateFilePath(step, at) ?? at;
+    insert(root, at, node);
+  }
+  root.push(...kept);
+
+  if (steps.some(s => s.files?.rewriteBundleJson)) {
+    const entry = root.find(([n]) => n === 'bundle.json');
+    if (entry && entry[1].type === 'file' && entry[1].content) {
+      const bundle = parseBundleJson(
+        JSON.parse(new TextDecoder().decode(entry[1].content))
+      );
+      entry[1] = file(new TextEncoder().encode(serializeBundleJson(bundle)));
+    }
+  }
+  return root;
 }
 
 /** The current name of a component type from any older format. Names that
@@ -138,21 +354,28 @@ export function migrateBrickAsset(
 ): BrickMigration | undefined {
   let current = name;
   let changed = false;
-  let gate = false;
+  // Set once the brick became procedural: null for a gate (placed at its
+  // largest size), else the step's size.
+  let procedural: readonly [number, number, number] | null | undefined;
   for (const step of steps) {
     const toGate = step.bricks?.toGate?.[current];
+    const toProcedural = step.bricks?.toProcedural?.[current];
     const renamed = step.bricks?.renames?.[current];
     if (toGate !== undefined) {
       current = toGate;
-      gate = true;
+      procedural = null;
+    } else if (toProcedural !== undefined) {
+      current = toProcedural.asset;
+      procedural = toProcedural.size;
     } else if (renamed !== undefined) current = renamed;
     else continue;
     changed = true;
   }
   if (!changed) return undefined;
-  if (!gate) return { kind: 'basic', asset: current };
+  if (procedural === undefined) return { kind: 'basic', asset: current };
   const variants = PROCEDURAL_GATES.get(current)?.variants;
-  const [x, y, z] = variants?.[variants.length - 1]?.halfSize ?? [10, 5, 2];
+  const [x, y, z] = procedural ??
+    variants?.[variants.length - 1]?.halfSize ?? [10, 5, 2];
   return { kind: 'procedural', asset: current, size: { x, y, z } };
 }
 
@@ -263,25 +486,183 @@ function ea3WireGraph(value: BrdbValue): BrdbValue {
   return out;
 }
 
+/** Slots in an item's mesh color array. */
+const ITEM_MESH_COLORS = 16;
+
+/** `itemMeshColors16`: the item mesh color arrays (`MeshColors`,
+ * `PickupMeshColors`) are padded with opaque white to 16 slots, as the game
+ * does when it loads an older save. Empty arrays are kept. */
+function itemMeshColors16(value: BrdbValue): BrdbValue {
+  if (Array.isArray(value)) return value.map(itemMeshColors16);
+  if (!isObject(value) || '$bigint' in value) return value;
+  const out: { [k: string]: BrdbValue } = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] =
+      (k === 'MeshColors' || k === 'PickupMeshColors') &&
+      Array.isArray(v) &&
+      v.length > 0 &&
+      v.length < ITEM_MESH_COLORS
+        ? [
+            ...v,
+            ...Array.from({ length: ITEM_MESH_COLORS - v.length }, () => ({
+              R: 255,
+              G: 255,
+              B: 255,
+              A: 255,
+            })),
+          ]
+        : itemMeshColors16(v);
+  }
+  return out;
+}
+
+/** What a value conversion knows about the component it converts. */
+export interface ValueContext {
+  /** The step whose conversion runs. */
+  readonly step: MigrationStep;
+  /** The data struct the value was stored as, when it is a component's. */
+  readonly struct?: string | null;
+  /** The schema the value was decoded with. */
+  readonly schema?: BrdbSchema;
+  /** The world's external asset table, which asset fields index. */
+  readonly assets?: readonly ExternalAssetRef[];
+  /** The migrated world's external asset table, for conversions that fill
+   * in an asset (absent outside a world: they leave the value). */
+  readonly currentAssets?: readonly ExternalAssetRef[];
+}
+
+/** An entry of a world's external asset table. */
+interface ExternalAssetRef {
+  readonly PrimaryAssetType: string;
+  readonly PrimaryAssetName: string;
+}
+
+/** `assetDefaults`: a component data struct named in the step's table that
+ * lacks one of its fields takes that field's asset, as the game fills it on
+ * load. */
+function assetDefaults(value: BrdbValue, ctx: ValueContext): BrdbValue {
+  const fields = ctx.struct ? ctx.step.assetDefaults?.[ctx.struct] : undefined;
+  if (!fields || !ctx.currentAssets || !isObject(value)) return value;
+  let out: { [k: string]: BrdbValue } | undefined;
+  for (const field of Object.keys(fields).sort()) {
+    if (field in value) continue;
+    const [type, name] = fields[field];
+    const index = ctx.currentAssets.findIndex(
+      a => a.PrimaryAssetType === type && a.PrimaryAssetName === name
+    );
+    if (index === -1) continue;
+    out ??= { ...value };
+    out[field] = index;
+  }
+  return out ?? value;
+}
+
+/** The external assets `step`'s `assetDefaults` can fill into components of
+ * the data structs `structs`, which the world's asset table must hold before
+ * its components are migrated. */
+function defaultAssets(
+  step: MigrationStep,
+  structs: readonly string[]
+): [string, string][] {
+  if (!step.values?.includes('assetDefaults')) return [];
+  return Object.keys(step.assetDefaults ?? {})
+    .sort()
+    .filter(st => structs.includes(st))
+    .flatMap(st => {
+      const fields = step.assetDefaults![st];
+      return Object.keys(fields)
+        .sort()
+        .map(f => [fields[f][0], fields[f][1]] as [string, string]);
+    });
+}
+
+/** `textLineHeight`: a text display's LineHeight is multiplied (in f32, as
+ * the game does) by the factor for its font and typeface; a display with no
+ * font or an unknown one takes the default font's factor. */
+function textLineHeight(value: BrdbValue, ctx: ValueContext): BrdbValue {
+  const table = ctx.step.textLineHeight;
+  if (
+    !table ||
+    ctx.struct !== 'BrickComponentData_TextDisplay' ||
+    !isObject(value) ||
+    typeof value.LineHeight !== 'number'
+  )
+    return value;
+  let font: string | undefined;
+  if (typeof value.Font === 'number') {
+    const asset = ctx.assets?.[value.Font];
+    if (asset?.PrimaryAssetType !== 'BrickFontDescriptor') return value;
+    font = asset.PrimaryAssetName;
+  }
+  const typefaceNames = [
+    ...(ctx.schema?.enums.get('EBRTextTypeface')?.keys() ?? []),
+  ].map(n => n.slice(n.indexOf('::') + 2));
+  const typeface =
+    typeof value.Typeface === 'number'
+      ? typefaceNames[value.Typeface]
+      : table.typefaces[0];
+  const column = table.typefaces.indexOf(typeface ?? '');
+  const factors =
+    (font !== undefined ? table.fonts[font] : undefined) ??
+    table.fonts[table.defaultFont];
+  const factor = factors?.[column];
+  if (column === -1 || factor === undefined) return value;
+  return {
+    ...value,
+    LineHeight: Math.fround(
+      Math.fround(value.LineHeight) * Math.fround(factor)
+    ),
+  };
+}
+
 /** The value conversions a step can name in its `values` list. */
-const VALUE_RULES: Readonly<Record<string, (value: BrdbValue) => BrdbValue>> = {
+const VALUE_RULES: Readonly<
+  Record<string, (value: BrdbValue, ctx: ValueContext) => BrdbValue>
+> = {
   ea3WireGraph,
+  itemMeshColors16,
+  textLineHeight,
+  assetDefaults,
 };
 
 /** Reshape a value decoded with an older schema into the form the current
  * schema encodes, applying every step's value conversions. Values that did
- * not change shape are returned as they are. */
+ * not change shape are returned as they are. `context` describes the
+ * component the value belongs to, for conversions that depend on it. */
 export function migrateValue(
   value: BrdbValue,
-  steps: readonly MigrationStep[] = MIGRATION_STEPS
+  steps: readonly MigrationStep[] = MIGRATION_STEPS,
+  context: Omit<ValueContext, 'step'> = {}
 ): BrdbValue {
   for (const step of steps)
     for (const rule of step.values ?? []) {
       const apply = VALUE_RULES[rule];
       if (!apply) throw new Error(`brdb: unknown value rule ${rule}`);
-      value = apply(value);
+      value = apply(value, { ...context, step });
     }
   return value;
+}
+
+/** The index in `schema`'s enum `to` of the value stored as `value` of the
+ * enum `from` in `oldSchema`, matched by name after the steps' renames, or
+ * undefined when the current enum does not name it. */
+function currentEnumValue(
+  schema: BrdbSchema,
+  oldSchema: BrdbSchema,
+  from: string,
+  to: string,
+  value: number,
+  steps: readonly MigrationStep[]
+): number | undefined {
+  const oldNames = oldSchema.enums.get(from);
+  const names = schema.enums.get(to);
+  if (!oldNames || !names) return undefined;
+  const full = [...oldNames.keys()][value];
+  if (full === undefined || !full.startsWith(`${from}::`)) return undefined;
+  let name = full.slice(from.length + 2);
+  for (const step of steps) name = step.enumValues?.[from]?.[name] ?? name;
+  const i = [...names.keys()].indexOf(`${to}::${name}`);
+  return i === -1 ? undefined : i;
 }
 
 /** Every file of the world (its latest revision) as a pending tree. */
@@ -431,7 +812,8 @@ export function conformStruct(
   oldStruct: string | null,
   struct: string,
   data: Readonly<Record<string, BrdbValue>>,
-  defaults?: Readonly<Record<string, BrdbValue>>
+  defaults?: Readonly<Record<string, BrdbValue>>,
+  steps: readonly MigrationStep[] = MIGRATION_STEPS
 ): Record<string, BrdbValue> {
   const oldProps = oldStruct ? oldSchema.structs.get(oldStruct) : undefined;
   const kept: Record<string, BrdbValue> = {};
@@ -445,7 +827,7 @@ export function conformStruct(
     const oldProp = oldProps?.get(field);
     const oldType = oldProp && oldProp.kind !== 'map' ? oldProp.type : null;
     const one = (v: BrdbValue) =>
-      conformValue(schema, oldSchema, prop.type, oldType, v);
+      conformValue(schema, oldSchema, prop.type, oldType, v, steps);
     kept[field] =
       prop.kind === 'type'
         ? one(value)
@@ -461,30 +843,66 @@ function conformValue(
   oldSchema: BrdbSchema,
   ty: string,
   oldTy: string | null,
-  value: BrdbValue
+  value: BrdbValue,
+  steps: readonly MigrationStep[]
 ): BrdbValue {
+  // Enum values are matched to the current schema by name: the stored
+  // number of a value can change between builds, and the game reads enums
+  // by name. Values the current schema does not name are kept.
+  const byName = (enumName: string, v: number) =>
+    currentEnumValue(schema, oldSchema, enumName, enumName, v, steps) ?? v;
   if (ty === 'dynamic_enum') {
-    // A variant over enum types (`{ $variant: EnumName, value }`), or a
-    // plain enum (decoded to its ordinal, so tagged with the stored type).
+    // A variant over enum types (`{ $variant: EnumName, value }`), a plain
+    // enum (decoded to its ordinal, so tagged with the stored type), or a
+    // dynamic enum (`{ $enum, value }`).
     if (isObject(value) && typeof value.$variant === 'string')
       return oldSchema.enums.has(value.$variant)
-        ? ({ $enum: value.$variant, value: value.value } as BrdbValue)
+        ? ({
+            $enum: value.$variant,
+            value:
+              typeof value.value === 'number'
+                ? byName(value.$variant, value.value)
+                : value.value,
+          } as BrdbValue)
         : value;
+    if (
+      isObject(value) &&
+      typeof value.$enum === 'string' &&
+      typeof value.value === 'number'
+    )
+      return {
+        ...value,
+        value: byName(value.$enum, value.value),
+      } as unknown as BrdbValue;
     if (
       typeof value === 'number' &&
       oldTy !== null &&
       oldSchema.enums.has(oldTy)
     )
-      return { $enum: oldTy, value } as unknown as BrdbValue;
+      return {
+        $enum: oldTy,
+        value: byName(oldTy, value),
+      } as unknown as BrdbValue;
     return value;
   }
+  if (
+    typeof value === 'number' &&
+    schema.enums.has(ty) &&
+    oldTy !== null &&
+    oldSchema.enums.has(oldTy)
+  )
+    return (
+      currentEnumValue(schema, oldSchema, oldTy, ty, value, steps) ?? value
+    );
   if (schema.structs.has(ty) && isObject(value) && !('$variant' in value))
     return conformStruct(
       schema,
       oldSchema,
       oldTy !== null && oldSchema.structs.has(oldTy) ? oldTy : null,
       ty,
-      value
+      value,
+      undefined,
+      steps
     );
   return value;
 }
@@ -496,9 +914,11 @@ export function toLatest(
   reader: WorldReader,
   steps: readonly MigrationStep[] = pendingSteps(reader)
 ): PendingEntry[] {
-  const tree = pendingTree(reader);
-  if (steps.length === 0) return tree;
+  if (steps.length === 0) return pendingTree(reader);
+  const tree = migrateFiles(pendingTree(reader), steps);
   const world = `World/${reader.worldId}`;
+  // A bundle without a world (a mod) has nothing else to migrate.
+  if (!reader.fs.findFileByPath(`${world}/GlobalData.mps`)) return tree;
   const renamedBrick = (name: string) => {
     const to = migrateBrickAsset(name, steps);
     return to?.kind === 'basic' ? to.asset : undefined;
@@ -536,6 +956,36 @@ export function toLatest(
   gd.BasicBrickAssetNames = basic.names;
   const procedural = renameTable(old.ProceduralBrickAssetNames, renamedBrick);
   gd.ProceduralBrickAssetNames = procedural.names;
+  // External assets: renamed in place, keeping every index. A removed asset
+  // keeps its old name; the game drops references to it on load.
+  const seenAssets = new Set<string>();
+  gd.ExternalAssetReferences = old.ExternalAssetReferences.map(
+    (r: { PrimaryAssetType: string; PrimaryAssetName: string }) => {
+      const name =
+        migrateExternalAsset(r.PrimaryAssetType, r.PrimaryAssetName, steps) ??
+        r.PrimaryAssetName;
+      const key = `${r.PrimaryAssetType}/${name}`;
+      if (seenAssets.has(key))
+        throw new Error(`brdb: migration renames two table entries to ${key}`);
+      seenAssets.add(key);
+      return { ...r, PrimaryAssetName: name };
+    }
+  );
+  // Assets a step fills into components' new fields join the table, after
+  // every existing entry.
+  for (const step of steps)
+    for (const [type, name] of defaultAssets(
+      step,
+      gd.ComponentDataStructNames
+    )) {
+      const key = `${type}/${name}`;
+      if (seenAssets.has(key)) continue;
+      seenAssets.add(key);
+      gd.ExternalAssetReferences.push({
+        PrimaryAssetType: type,
+        PrimaryAssetName: name,
+      });
+    }
   // Basic bricks that become procedural: old basic index -> asset + size.
   const toProcedural = new Map<
     number,
@@ -601,10 +1051,18 @@ export function toLatest(
       if (chunk.numComponents === 0) continue;
       const { soa, components } = reader.componentChunk(gid, chunk.index);
       const w = new ByteWriter();
+      // Every type's data is now in its current version.
       schema.writeValue(
         w,
         'BRSavedComponentChunkSoA',
-        schema.fillStruct('BRSavedComponentChunkSoA', soa)
+        schema.fillStruct('BRSavedComponentChunkSoA', {
+          ...soa,
+          ComponentTypeVersions: soa.ComponentTypeCounters.map(
+            (c: { TypeIndex: number }) =>
+              componentVersion(gd.ComponentTypeNames[c.TypeIndex])
+          ),
+          FormatVersion: COMPONENT_CHUNK_FORMAT_VERSION,
+        })
       );
       let i = 0;
       for (const counter of soa.ComponentTypeCounters) {
@@ -613,10 +1071,16 @@ export function toLatest(
         for (let n = 0; n < counter.NumInstances; n++) {
           const c = components[i++];
           if (!struct || struct === 'None') continue;
-          const data = (c.data ? migrateValue(c.data, steps) : {}) as Record<
-            string,
-            BrdbValue
-          >;
+          const data = (
+            c.data
+              ? migrateValue(c.data, steps, {
+                  struct: c.structName,
+                  schema: oldSchema,
+                  assets: old.ExternalAssetReferences,
+                  currentAssets: gd.ExternalAssetReferences,
+                })
+              : {}
+          ) as Record<string, BrdbValue>;
           for (const [to, from] of aliases[counter.TypeIndex] ?? []) {
             if (!(from in data)) continue;
             data[to] = data[from];
@@ -632,7 +1096,8 @@ export function toLatest(
                 c.structName,
                 struct,
                 data,
-                COMPONENT_STRUCT_DEFAULTS.get(struct)
+                COMPONENT_STRUCT_DEFAULTS.get(struct),
+                steps
               )
             );
           } catch (err) {
@@ -662,6 +1127,15 @@ export function toLatest(
       .encode('BRSavedGlobalDataSoA', gd)
   );
   return tree;
+}
+
+/** Upgrade a world through the steps it needs up to and including the step
+ * named `last`, stopping there. Checks a step against a save the game
+ * upgraded before a later step existed. */
+export function toStep(reader: WorldReader, last: string): PendingEntry[] {
+  const pending = pendingSteps(reader);
+  const end = pending.findIndex(s => s.name === last) + 1;
+  return toLatest(reader, pending.slice(0, end));
 }
 
 /** Open a world in the current save format: an older world is upgraded with

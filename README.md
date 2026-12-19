@@ -50,7 +50,7 @@ target either format:
 Both writers share the same write options: `bundle` field overrides,
 `environment`, `thumbnail`/`screenshot` bytes, the
 [external asset table](#external-asset-references), and `prefab` —
-`Meta/Prefab.json` content written verbatim. Pair `prefab` with
+`prefab.json` content written verbatim. Pair `prefab` with
 `reader.prefabJson()` when round-tripping a clipboard prefab so its
 paste pivots and grid offset survive (see
 `examples/legacyRoundTrip.mjs`); the `World` builder's `makePrefab()`
@@ -67,7 +67,7 @@ const brz = writeBrzLegacy({
 // WorldReader is lazy: schemas are parsed once and cached, and chunk
 // payloads are only decoded when you ask for them.
 const world = WorldReader.from(brz);
-world.bundle(); // Meta/Bundle.json
+world.bundle(); // bundle.json (Meta/Bundle.json before EA4)
 world.brickAssets(); // basic asset names followed by procedural
 world.brickOwners(); // owner rows (PUBLIC excluded)
 world.externalAssets(); // referenced game assets as {type, name}
@@ -140,7 +140,7 @@ w.addWire(
 ```
 
 Microchips place an outer shell brick linked to an inner brick grid.
-`makePrefab` turns the bundle into a prefab (`Meta/Prefab.json` with
+`makePrefab` turns the bundle into a prefab (`prefab.json` with
 pivots/bounds from the main-grid bricks) so the `.brz` pastes like a
 native copied selection — see `examples/writeMicrochip.mjs`:
 
@@ -293,6 +293,32 @@ changed files are soft-deleted and reinserted, and blobs are deduplicated by
 BLAKE3 hash. Blobs compress with zstd level 14 when node's zlib supports it
 (pass `compress: null` to store raw). Advanced: `new Brdb(db)` wraps any
 SQLite handle with a compatible synchronous API, with no dependency at all.
+
+### Mods (Luau content packages)
+
+`Mod` reads and writes mods: a `bundle.json` with `type: "Mod"`, the
+define stage under `define/`, the server script under `server/`, and an
+optional game mode under `gamemode/`. It matches brdb's `Mod` and packs the
+same `.brz` bytes. It never touches the filesystem: read a loose folder
+(`Saved/Mods/<mod id>/`) into `Mod.fromFiles` and save `mod.toFiles()` with
+whatever the host offers.
+
+```js
+import { Mod } from 'brs-js';
+
+const mod = Mod.create('my_mod', 'My Mod');
+mod.addDependency('base', '>=0.4.0');
+mod.setFile(Mod.DEFINE_ENTRY, 'print("defining")\n');
+mod.setFile(Mod.SERVER_ENTRY, 'print("running")\n');
+mod.validate(); // [] when the game would accept it
+writeFileSync('my_mod.brz', mod.toBrz());
+
+Mod.fromBrz(readFileSync('base.brz')).defineScripts(); // define/*.luau paths
+```
+
+A world loads the mods in its bundle's `dependencies`: pass
+`bundle: { dependencies: [bundleDependency('my_mod', '>=1.0.0')] }` when
+writing it.
 
 ## Legacy saves (.brs)
 

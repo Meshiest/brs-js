@@ -11,6 +11,10 @@ export const bit = (flags: { Flags: number[] }, i: number): boolean =>
 export class BitFlags {
   bytes: number[] = [];
   private bits = 0;
+  /** number of booleans pushed */
+  get length(): number {
+    return this.bits;
+  }
   push(v: boolean) {
     if (this.bits >= this.bytes.length * 8) this.bytes.push(0);
     if (v) this.bytes[this.bits >> 3] |= 1 << (this.bits & 7);

@@ -8,11 +8,28 @@ import type { Collision, Owner, Vector } from '../brs/types';
 import { bit } from './bits';
 import { ByteReader } from './bytes';
 import { BrzReader } from './brz';
+import type { BrzLimits } from './brz';
 import { ENTITY_TYPE_STRUCTS } from './componentDb';
 import type { FoundFile, WorldFs } from './fs';
 import { guidToUuid } from './guid';
+import { EnvironmentPreset } from './preset';
 import { BrdbSchema, BrdbValue } from './schema';
-import { BundleJson, CHUNK_HALF, CHUNK_SIZE } from './world';
+import {
+  chunkFileName,
+  RemovedFoliage,
+  Terrain,
+  TerrainChunk,
+  TerrainChunkCoord,
+  TerrainChunkIndex,
+} from './terrain';
+import {
+  BundleJson,
+  BundleLayout,
+  bundleLayoutPath,
+  CHUNK_HALF,
+  CHUNK_SIZE,
+  parseBundleJson,
+} from './world';
 
 export type { FoundFile, WorldFs } from './fs';
 
@@ -83,6 +100,10 @@ export interface EntityRecord {
   linearVelocity: { X: number; Y: number; Z: number };
   angularVelocity: { X: number; Y: number; Z: number };
   colors: Record<string, BrdbValue>;
+  /** colors 8 to 15 (Color0..Color7 here); null when the save has none */
+  upperColors: Record<string, BrdbValue> | null;
+  /** the assembly the entity belongs to, 0 for none */
+  assemblyId: number;
   remainingLifeSpan: number;
   data: Record<string, BrdbValue> | null;
 }
@@ -99,6 +120,10 @@ export interface BrzWorldBrick {
   material_intensity: number;
   color: [number, number, number];
   owner_index: number;
+  /** destruction cannot remove this brick */
+  indestructible: boolean;
+  /** the assembly the brick belongs to, 0 for none */
+  assembly_id: number;
 }
 
 /** Convert one linear-light color channel (0-255) to sRGB. Saves whose
@@ -204,6 +229,10 @@ function decodeChunkBricks(
       material_intensity: color.A,
       color: [color.R, color.G, color.B],
       owner_index: soa.OwnerIndices[i],
+      // Both columns are empty when no brick in the chunk uses them, and
+      // absent from saves older than them.
+      indestructible: bit(soa.IndestructibleFlags ?? { Flags: [] }, i),
+      assembly_id: soa.AssemblyIds?.[i] ?? 0,
     });
   }
   return bricks;
@@ -222,8 +251,8 @@ export class WorldReader {
 
   constructor(readonly fs: WorldFs, readonly worldId: number = 0) {}
 
-  static from(data: Uint8Array): WorldReader {
-    return new WorldReader(BrzReader.from(data));
+  static from(data: Uint8Array, limits?: BrzLimits): WorldReader {
+    return new WorldReader(BrzReader.from(data, limits));
   }
 
   private path(rel: string): string {
@@ -269,41 +298,112 @@ export class WorldReader {
     return this.values.get(key) as T;
   }
 
+  /** Where this bundle keeps its metadata: `'Root'` when it has a root
+   * bundle.json (EA4 and later), otherwise `'Meta'`. */
+  bundleLayout(): BundleLayout {
+    return this.fs.findFileByPath('bundle.json') ? 'Root' : 'Meta';
+  }
+
+  /** A metadata file by its root name (`'bundle.json'`): from the root in
+   * EA4 bundles, from Meta/ (`Meta/Bundle.json`) in older ones. */
+  private metaFile(name: string): Uint8Array | null {
+    const path = bundleLayoutPath(this.bundleLayout(), name);
+    return this.fs.findFileByPath(path) ? this.fs.readFile(path) : null;
+  }
+
+  private metaJson(name: string): unknown {
+    const bytes = this.metaFile(name);
+    return bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+  }
+
+  /** bundle.json (Meta/Bundle.json before EA4), present in every bundle, in
+   * its current form whichever layout it was read from. */
   bundle(): BundleJson {
-    return this.cached('Meta/Bundle.json', () =>
-      JSON.parse(new TextDecoder().decode(this.fs.readFile('Meta/Bundle.json')))
-    );
+    return this.cached('bundle.json', () => {
+      const json = this.metaJson('bundle.json');
+      if (json === null) throw new Error('brdb: bundle.json not found');
+      return parseBundleJson(json);
+    });
   }
 
+  /** world.json (Meta/World.json before EA4); the default environment for
+   * prefab and mod bundles, which have none. */
   environment(): { environment: string } {
-    return this.cached('Meta/World.json', () =>
-      JSON.parse(new TextDecoder().decode(this.fs.readFile('Meta/World.json')))
+    return this.cached(
+      'world.json',
+      () =>
+        (this.metaJson('world.json') as { environment: string } | null) ?? {
+          environment: 'Plate',
+        }
     );
   }
 
-  /** Meta/Prefab.json parsed, or null for world bundles. */
+  /** World/N/Environment.bp parsed, or null when the world has none (the
+   * game then uses its default environment). Not cached: the preset is
+   * mutable. */
+  environmentPreset(): EnvironmentPreset | null {
+    const path = this.path('Environment.bp');
+    return this.fs.findFileByPath(path)
+      ? EnvironmentPreset.fromBytes(this.fs.readFile(path))
+      : null;
+  }
+
+  /** World/N/Terrain/ChunkIndex.bin parsed, or null when the world has no
+   * terrain edits. */
+  terrainChunkIndex(): TerrainChunkIndex | null {
+    const path = this.path('Terrain/ChunkIndex.bin');
+    return this.fs.findFileByPath(path)
+      ? TerrainChunkIndex.fromBytes(this.fs.readFile(path))
+      : null;
+  }
+
+  /** One terrain chunk file, World/N/Terrain/Chunks/<x>_<y>_<z>.bin. */
+  terrainChunk(coord: TerrainChunkCoord): TerrainChunk {
+    return TerrainChunk.fromBytes(
+      this.fs.readFile(this.path(`Terrain/Chunks/${chunkFileName(coord)}`))
+    );
+  }
+
+  /** World/N/Terrain/Foliage.bin parsed, or null when absent. */
+  removedFoliage(): RemovedFoliage | null {
+    const path = this.path('Terrain/Foliage.bin');
+    return this.fs.findFileByPath(path)
+      ? RemovedFoliage.fromBytes(this.fs.readFile(path))
+      : null;
+  }
+
+  /** The voxel terrain edits: the chunk index, every chunk it names (cubes
+   * stay encoded until read) and the removed foliage. null when the world
+   * has no World/N/Terrain/ChunkIndex.bin. */
+  terrain(): Terrain | null {
+    const indexPath = this.path('Terrain/ChunkIndex.bin');
+    if (!this.fs.findFileByPath(indexPath)) return null;
+    const foliagePath = this.path('Terrain/Foliage.bin');
+    return Terrain.fromFiles(
+      this.fs.readFile(indexPath),
+      coord =>
+        this.fs.readFile(this.path(`Terrain/Chunks/${chunkFileName(coord)}`)),
+      this.fs.findFileByPath(foliagePath) ? this.fs.readFile(foliagePath) : null
+    );
+  }
+
+  /** prefab.json (Meta/Prefab.json before EA4) parsed, or null for world
+   * and mod bundles. */
   prefabJson(): Record<string, unknown> | null {
-    return this.cached('Meta/Prefab.json', () =>
-      this.fs.findFileByPath('Meta/Prefab.json')
-        ? JSON.parse(
-            new TextDecoder().decode(this.fs.readFile('Meta/Prefab.json'))
-          )
-        : null
+    return this.cached(
+      'prefab.json',
+      () => this.metaJson('prefab.json') as Record<string, unknown> | null
     );
   }
 
-  /** Meta/Thumbnail.png bytes, or null when absent. */
+  /** thumbnail.png (Meta/Thumbnail.png before EA4) bytes, or null. */
   thumbnail(): Uint8Array | null {
-    return this.fs.findFileByPath('Meta/Thumbnail.png')
-      ? this.fs.readFile('Meta/Thumbnail.png')
-      : null;
+    return this.metaFile('thumbnail.png');
   }
 
-  /** Meta/Screenshot.jpg bytes, or null when absent. */
+  /** screenshot.jpg (Meta/Screenshot.jpg before EA4) bytes, or null. */
   screenshot(): Uint8Array | null {
-    return this.fs.findFileByPath('Meta/Screenshot.jpg')
-      ? this.fs.readFile('Meta/Screenshot.jpg')
-      : null;
+    return this.metaFile('screenshot.jpg');
   }
 
   /** Root-relative paths of embedded prefabs (files under Prefabs/), e.g.
@@ -624,6 +724,8 @@ export class WorldReader {
       const className = rawClass && rawClass !== 'None' ? rawClass : null;
       for (let i = 0; i < counter.NumEntities; i++) {
         const rawColors = soa.ColorsAndAlphas[index];
+        // Added with AssemblyIds; older saves omit both.
+        const rawUpper = soa.UpperColorsAndAlphas?.[index];
         entities.push({
           typeName,
           className,
@@ -642,6 +744,13 @@ export class WorldReader {
           colors: entityColorsLinear
             ? entityColorsToSrgb(rawColors)
             : rawColors,
+          upperColors:
+            rawUpper === undefined
+              ? null
+              : entityColorsLinear
+              ? entityColorsToSrgb(rawUpper)
+              : rawUpper,
+          assemblyId: soa.AssemblyIds?.[index] ?? 0,
           remainingLifeSpan: soa.RemainingLifeSpans?.[index] ?? 0,
           data: className
             ? (schema.readValue(r, className) as Record<string, BrdbValue>)

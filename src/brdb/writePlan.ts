@@ -30,6 +30,7 @@ import {
   asVariant,
   BrdbSchema,
   BrdbValue,
+  enumAccepts,
   FlatLayout,
   PropDesc,
 } from './schema';
@@ -85,8 +86,8 @@ class PlanOp {
     /** OP_VARIANT; filled in on first write (a member may name the variant
      * again, so eager planning could recurse forever). */
     public variant: VariantPlan | null = null,
-    /** OP_ENUM: the member count, for the ordinal bounds check. */
-    readonly enumSize = 0
+    /** OP_ENUM: the enum's members, for the ordinal bounds check. */
+    readonly enumTy: ReadonlyMap<string, number> | null = null
   ) {}
 }
 
@@ -281,7 +282,7 @@ export class WritePlanner {
     }
     if (this.schema.variants.has(ty)) return new PlanOp(OP_VARIANT, ty);
     const enumTy = this.schema.enums.get(ty);
-    if (enumTy) return new PlanOp(OP_ENUM, ty, null, null, enumTy.size);
+    if (enumTy) return new PlanOp(OP_ENUM, ty, null, null, enumTy);
     if (this.schema.structs.has(ty)) {
       if (this.building.has(ty)) return new PlanOp(OP_DEFERRED, ty);
       const plan = this.structPlan(ty);
@@ -513,11 +514,11 @@ export class WritePlanner {
         return mpInt(w, -1);
       case OP_ENUM: {
         const ordinal = value as number;
-        if (ordinal < 0 || ordinal >= op.enumSize)
+        if (!enumAccepts(op.enumTy!, ordinal))
           throw new RangeError(
             `brdb: enum ${op.ty} ordinal ${ordinal} out of bounds`
           );
-        return mpUint(w, ordinal); // ordinal, NOT the declared value
+        return mpUint(w, ordinal); // ordinal (or flag mask), NOT the declared value
       }
       case OP_STRUCT:
         return this.writeStruct(w, op.struct, value);

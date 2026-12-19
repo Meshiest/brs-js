@@ -228,6 +228,10 @@ function richWorld(): World {
       rotation: i % 4,
       visibility: i % 13 !== 0,
       collision: { player: i % 5 !== 0, weapon: i % 3 !== 0 },
+      // Both optional columns start mid-chunk (backfilled) and the ids
+      // leave the fixint range.
+      indestructible: i % 7 === 3,
+      assembly_id: i % 4 === 1 ? 300 + i : 0,
       components: [{ type }],
     })
   );
@@ -236,7 +240,7 @@ function richWorld(): World {
   // GridPersistentIndex (2 + entity order) past the fixint range.
   let farBrick: ReturnType<World['addBrick']> | null = null;
   for (let i = 0; i < 132; i++) {
-    const g = w.addBrickGrid();
+    const g = w.addBrickGrid(i === 5 ? { assembly_id: 1000 } : {});
     const b = w.addBrick(
       { position: [0, 0, 2], components: i === 131 ? [{ type: target }] : [] },
       g

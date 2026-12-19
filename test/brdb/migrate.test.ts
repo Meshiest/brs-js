@@ -3,22 +3,33 @@ import { describe, expect, test } from 'vitest';
 import { COMPONENT_TYPE_STRUCTS } from '../../src/brdb/componentDb';
 import { PROCEDURAL_GATES } from '../../src/brdb/gateVariants';
 import {
+  COMPONENT_CHUNK_FORMAT_VERSION,
+  componentVersion,
+} from '../../src/brdb/componentVersion';
+import {
   conformStruct,
   fieldAliases,
   migrateBrickAsset,
   migrateBrickColumns,
   migrateComponentType,
+  migrateExternalAsset,
+  migrateFilePath,
   migrateValue,
   MigrationStep,
   needsMigration,
   openLatest,
+  pendingSteps,
   renameTable,
   stepDetects,
+  toLatest,
+  toStep,
 } from '../../src/brdb/migrate';
 import { MIGRATION_STEPS } from '../../src/brdb/migrations';
 import { WorldReader } from '../../src/brdb/reader';
 import { BrdbSchema, BrdbValue, embeddedSchema } from '../../src/brdb/schema';
-import { writeBrzLegacy } from '../../src/brdb/world';
+import { writeBrzContainer } from '../../src/brdb/brz';
+import { file, folder, PendingEntry } from '../../src/brdb/pending';
+import { saveToPendingFs, writeBrzLegacy } from '../../src/brdb/world';
 
 /** Two synthetic steps: `old` renames types by prefix and bricks, `new`
  * renames one of the results again and renames a field of its data. */
@@ -83,11 +94,13 @@ describe('migration steps', () => {
     const readBack = (text: string, format: 'EA3' | 'Latest') =>
       BrdbSchema.fromBinary(BrdbSchema.fromText(text).toBinary(format));
     const ea3 = readBack('struct S { A: i64 }', 'EA3');
-    expect(stepDetects(CHAINED_STEPS[0], ea3)).toBe(true);
-    expect(stepDetects(CHAINED_STEPS[1], ea3)).toBe(false);
+    expect(stepDetects(CHAINED_STEPS[0], ea3, 'Root')).toBe(true);
+    expect(stepDetects(CHAINED_STEPS[1], ea3, 'Root')).toBe(false);
     const between = readBack('struct OnlyBeforeNew { A: i64 }', 'Latest');
-    expect(stepDetects(CHAINED_STEPS[0], between)).toBe(false);
-    expect(stepDetects(CHAINED_STEPS[1], between)).toBe(true);
+    expect(stepDetects(CHAINED_STEPS[0], between, 'Root')).toBe(false);
+    expect(stepDetects(CHAINED_STEPS[1], between, 'Root')).toBe(true);
+    // Schema conditions never hold for a bundle without a world.
+    expect(stepDetects(CHAINED_STEPS[0], null, 'Root')).toBe(false);
   });
 });
 
@@ -183,6 +196,21 @@ describe('migration names', () => {
 });
 
 describe('migrateValue', () => {
+  test('item mesh colors are padded to sixteen with white', () => {
+    const red = { R: 200, G: 0, B: 0, A: 255 };
+    const white = { R: 255, G: 255, B: 255, A: 255 };
+    const out = migrateValue({
+      PickupMeshColors: Array(8).fill(red),
+      Nested: { MeshColors: [red] },
+    }) as { PickupMeshColors: unknown[]; Nested: { MeshColors: unknown[] } };
+    expect(out.PickupMeshColors).toEqual([
+      ...Array(8).fill(red),
+      ...Array(8).fill(white),
+    ]);
+    expect(out.Nested.MeshColors).toEqual([red, ...Array(15).fill(white)]);
+    expect(migrateValue({ MeshColors: [] })).toEqual({ MeshColors: [] });
+  });
+
   test('wire graph arrays become dynamic arrays', () => {
     const out = migrateThrough(
       'BrickComponentData_WireGraphPseudo_ArrayVar',
@@ -463,5 +491,354 @@ types {
       Kept: 2.5,
     });
     expect(() => schema.encode('Data', data)).not.toThrow();
+  });
+});
+
+describe('ea4', () => {
+  const ea4 = MIGRATION_STEPS.find(s => s.name === 'ea4')!;
+
+  test('is followed only by the versions and botai steps', () => {
+    expect(MIGRATION_STEPS.slice(-3).map(s => s.name)).toEqual([
+      'ea4',
+      'versions',
+      'botai',
+    ]);
+  });
+
+  test('renames assets to content ids', () => {
+    expect(migrateExternalAsset('BRItemBase', 'Weapon_Pistol')).toBe(
+      'base:weapons/pistol'
+    );
+    // Renames the game made that are not spelled out by the old name.
+    expect(migrateExternalAsset('BRItemBase', 'Weapon_Shotgun')).toBe(
+      'base:weapons/pump_shotgun'
+    );
+    expect(
+      migrateExternalAsset('BRPickupBase', 'BP_ItemPickup_BasicClaws')
+    ).toBe('base:pickups/claws');
+    // An asset of a package the game does not ship (it drops references to it).
+    expect(
+      migrateExternalAsset(
+        'BRWeaponResource',
+        'WeaponResource_ExamplePistolAmmo'
+      )
+    ).toBe('dev:resources/example_pistol_ammo');
+    // Names it does not know, and current names, stay.
+    expect(migrateExternalAsset('BRItemBase', 'base:weapons/pistol')).toBe(
+      'base:weapons/pistol'
+    );
+    expect(migrateExternalAsset('Other', 'Weapon_Pistol')).toBe(
+      'Weapon_Pistol'
+    );
+    expect(migrateExternalAsset('BRItemBase', 'constructor')).toBe(
+      'constructor'
+    );
+  });
+
+  test('moves metadata and game mode files', () => {
+    const moved = (p: string) => migrateFilePath(ea4, p);
+    expect(moved('Meta/Bundle.json')).toBe('bundle.json');
+    expect(moved('Meta/Screenshot.jpg')).toBe('screenshot.jpg');
+    expect(moved('GameMode/GameMode/Manifest.json')).toBe(
+      'gamemode/manifest.json'
+    );
+    expect(moved('GameMode/Rules/GameMode.json')).toBe(
+      'gamemode/rules/gamemode.json'
+    );
+    expect(moved('GameMode/Teams/Unaffiliated.json')).toBe(
+      'gamemode/teams/unaffiliated.json'
+    );
+    expect(moved('World/0/GlobalData.mps')).toBeUndefined();
+    expect(stepDetects(ea4, null, 'Meta')).toBe(true);
+    expect(stepDetects(ea4, null, 'Root')).toBe(false);
+  });
+
+  // A world with the EA3 file layout: metadata in Meta/ with iD keys and the
+  // game mode in GameMode/.
+  const ea3LayoutWorld = () => {
+    const tree = saveToPendingFs({
+      bricks: [{ position: [0, 0, 6], size: [5, 5, 6] }],
+    } as any).filter(([n]) => n === 'World');
+    const enc = (s: string) => new TextEncoder().encode(s);
+    const bundle =
+      '{"type":"World","iD":"00000000-0000-0000-0000-000000000000","name":"old","version":"","tags":[],"authors":[{"iD":"12345678-9abc-4def-8123-456789abcdef","name":"author"}],"createdAt":"0001.01.01-00.00.00","updatedAt":"0001.01.01-00.00.00","description":"","dependencies":[],"gameVersion":"CL0"}';
+    const old: PendingEntry[] = [
+      [
+        'Meta',
+        folder([
+          ['Bundle.json', file(enc(bundle))],
+          ['World.json', file(enc('{"environment":"Space"}'))],
+        ]),
+      ],
+      [
+        'GameMode',
+        folder([
+          ['GameMode', folder([['Manifest.json', file(enc('{}'))]])],
+          ['Teams', folder([['Unaffiliated.json', file(enc('{}'))]])],
+        ]),
+      ],
+      ...tree,
+    ];
+    return WorldReader.from(writeBrzContainer(old));
+  };
+
+  test('an EA3-layout world moves to the root layout', () => {
+    const old = ea3LayoutWorld();
+    expect(old.bundleLayout()).toBe('Meta');
+    expect(pendingSteps(old).map(s => s.name)).toEqual([
+      'ea4',
+      'versions',
+      'botai',
+    ]);
+
+    const now = openLatest(old);
+    expect(now.bundleLayout()).toBe('Root');
+    expect(needsMigration(now)).toBe(false);
+    expect(now.fs.findFileByPath('Meta/Bundle.json')).toBeNull();
+    expect(
+      now.fs.findFileByPath('GameMode/Teams/Unaffiliated.json')
+    ).toBeNull();
+    for (const path of [
+      'gamemode/manifest.json',
+      'gamemode/teams/unaffiliated.json',
+    ])
+      expect(new TextDecoder().decode(now.fs.readFile(path))).toBe('{}');
+    const raw = new TextDecoder().decode(now.fs.readFile('bundle.json'));
+    expect(raw).toContain('"id":"12345678-9abc-4def-8123-456789abcdef"');
+    expect(raw).not.toContain('iD');
+    expect(now.environment()).toEqual({ environment: 'Space' });
+    expect(now.bundle().name).toBe('old');
+
+    // Stopping before ea4 leaves the layout alone.
+    expect(toStep(old, 'pickups')[0][0]).toBe('Meta');
+    expect(toLatest(old)[0][0]).toBe('bundle.json');
+  });
+});
+
+describe('versions', () => {
+  const versions = MIGRATION_STEPS.find(s => s.name === 'versions')!;
+  const max = embeddedSchema('BRSavedComponentChunkSoA_max');
+
+  test('octagonal bricks become the procedural octagon at their size', () => {
+    for (const [old, [x, y, z]] of [
+      ['B_1x1F_Octo', [5, 5, 2]],
+      ['B_1x_Octo', [5, 5, 5]],
+      ['B_2x2F_Octo', [10, 10, 2]],
+      ['B_2x_Octo', [10, 10, 10]],
+    ] as const)
+      expect(migrateBrickAsset(old)).toEqual({
+        kind: 'procedural',
+        asset: 'PB_DefaultOcto',
+        size: { x, y, z },
+      });
+  });
+
+  test('detects saves without component versions', () => {
+    const old = BrdbSchema.fromText(`
+struct BRSavedComponentChunkSoA {
+    FormatVersion: u32,
+}
+`);
+    expect(stepDetects(versions, old, 'Root')).toBe(true);
+    expect(
+      stepDetects(versions, embeddedSchema('BRSavedComponentChunkSoA'), 'Root')
+    ).toBe(false);
+    expect(stepDetects(versions, max, 'Root')).toBe(false);
+    expect(stepDetects(versions, null, 'Root')).toBe(false);
+  });
+
+  test('text line heights scale by font and typeface', () => {
+    const assets = ['Roboto', 'Cinzel', 'NoSuchFont'].map(name => ({
+      PrimaryAssetType: 'BrickFontDescriptor',
+      PrimaryAssetName: name,
+    }));
+    const scaled = (font: number | null, typeface: number, height: number) =>
+      (
+        migrateValue(
+          { Font: font, Typeface: typeface, LineHeight: height, Kerning: 1.5 },
+          [versions],
+          { struct: 'BrickComponentData_TextDisplay', schema: max, assets }
+        ) as Record<string, number>
+      ).LineHeight;
+    const f = Math.fround;
+    // The factor is multiplied in f32, as the game does.
+    expect(scaled(0, 0, 10)).toBe(f(10 * f(0.939793)));
+    expect(scaled(1, 1, 7.3)).toBe(f(f(7.3) * f(0.950672)));
+    expect(scaled(1, 2, 7.3)).toBe(f(f(7.3) * f(0.952)));
+    // No font, or one the table lacks: the default font's factors.
+    expect(scaled(null, 0, 10)).toBe(f(9.53726));
+    expect(scaled(null, 3, 10)).toBe(f(10 * f(0.954182)));
+    expect(scaled(2, 1, 10)).toBe(f(10 * f(0.954182)));
+    // Other components are left alone.
+    expect(
+      migrateValue({ LineHeight: 10 }, [versions], {
+        struct: 'BrickComponentData_DisplayText',
+        schema: max,
+        assets,
+      })
+    ).toEqual({ LineHeight: 10 });
+  });
+
+  test('enum values are matched by name', () => {
+    const old = BrdbSchema.fromText(`
+enum EBrickMaterial {
+    EBrickMaterial::Plastic = 0,
+    EBrickMaterial::Glass = 1,
+    EBrickMaterial::TranslucentPlastic = 2,
+    EBrickMaterial::Glow = 3,
+    EBrickMaterial::Metal = 4,
+    EBrickMaterial::Hologram = 5,
+}
+struct BrickComponentData_BrickPropertyChanger {
+    Material: EBrickMaterial,
+}
+`);
+    const material = (value: number) =>
+      conformStruct(
+        max,
+        old,
+        'BrickComponentData_BrickPropertyChanger',
+        'BrickComponentData_BrickPropertyChanger',
+        { Material: value },
+        undefined,
+        MIGRATION_STEPS.slice(MIGRATION_STEPS.indexOf(versions))
+      ).Material;
+    // Glow became Unlit, and Unlit became Glow again (both 3).
+    expect([1, 3, 4, 5].map(material)).toEqual([1, 3, 5, 6]);
+  });
+
+  test('written component chunks record each type version', () => {
+    const bytes = writeBrzLegacy({
+      bricks: [
+        {
+          size: [5, 5, 6],
+          position: [0, 0, 6],
+          components: [
+            { type: 'Component_TextDisplay', data: {} },
+            { type: 'Component_Internal_Rerouter', data: {} },
+          ],
+        },
+      ],
+    } as any);
+    const { soa } = WorldReader.from(bytes).componentChunk(1, {
+      x: 0,
+      y: 0,
+      z: 0,
+    });
+    const names = WorldReader.from(bytes).globalData().ComponentTypeNames;
+    expect(
+      soa.ComponentTypeCounters.map((c: { TypeIndex: number }, i: number) => [
+        names[c.TypeIndex],
+        soa.ComponentTypeVersions[i],
+      ])
+    ).toEqual(
+      expect.arrayContaining([
+        ['Component_TextDisplay', 2],
+        ['Component_Internal_Rerouter', 1],
+      ])
+    );
+    expect(soa.FormatVersion).toBe(COMPONENT_CHUNK_FORMAT_VERSION);
+    expect(componentVersion('Component_TextDisplay')).toBe(2);
+    expect(needsMigration(WorldReader.from(bytes))).toBe(false);
+  });
+
+  test('the removed music tracks are marked removed', () => {
+    expect(
+      migrateExternalAsset('BrickAudioDescriptor', 'MUS_APX_Apogee')
+    ).toBeNull();
+  });
+});
+
+describe('botai', () => {
+  const botai = MIGRATION_STEPS.find(s => s.name === 'botai')!;
+  const max = embeddedSchema('BRSavedComponentChunkSoA_max');
+
+  test('detects saves from before bot AI', () => {
+    // The game's saves declare both; brdb and brs-js saves only what they use.
+    const spawner = BrdbSchema.fromText(`
+struct BrickComponentData_BotSpawn {
+    RespawnTime: f32,
+}
+`);
+    const unlit = BrdbSchema.fromText(`
+enum EBrickMaterial {
+    EBrickMaterial::Plastic = 0,
+    EBrickMaterial::Unlit = 3,
+}
+`);
+    const neither = BrdbSchema.fromText(`
+struct BrickComponentData_PointLight {
+    Radius: f32,
+}
+`);
+    expect(stepDetects(botai, spawner, 'Root')).toBe(true);
+    expect(stepDetects(botai, unlit, 'Root')).toBe(true);
+    expect(stepDetects(botai, neither, 'Root')).toBe(false);
+    expect(stepDetects(botai, max, 'Root')).toBe(false);
+    expect(stepDetects(botai, null, 'Root')).toBe(false);
+  });
+
+  test('Unlit is named Glow again', () => {
+    const old = BrdbSchema.fromText(`
+enum EBrickMaterial {
+    EBrickMaterial::Plastic = 0,
+    EBrickMaterial::Glass = 1,
+    EBrickMaterial::TranslucentPlastic = 2,
+    EBrickMaterial::Unlit = 3,
+    EBrickMaterial::Lantern = 4,
+    EBrickMaterial::Metal = 5,
+    EBrickMaterial::Hologram = 6,
+}
+struct BrickComponentData_BrickPropertyChanger {
+    Material: EBrickMaterial,
+}
+`);
+    const material = (value: number) =>
+      conformStruct(
+        max,
+        old,
+        'BrickComponentData_BrickPropertyChanger',
+        'BrickComponentData_BrickPropertyChanger',
+        { Material: value },
+        undefined,
+        [botai]
+      ).Material;
+    expect([3, 4, 6].map(material)).toEqual([3, 4, 6]);
+    expect([...max.enums.get('EBrickMaterial')!.keys()][3]).toBe(
+      'EBrickMaterial::Glow'
+    );
+  });
+
+  test('bot spawns take the default bot AI', () => {
+    const assets = [
+      { PrimaryAssetType: 'BrickFontDescriptor', PrimaryAssetName: 'Roboto' },
+      {
+        PrimaryAssetType: 'BRBotAI',
+        PrimaryAssetName: 'base:bot_ai/default',
+      },
+    ];
+    const ctx = {
+      struct: 'BrickComponentData_BotSpawn',
+      currentAssets: assets,
+    };
+    expect(migrateValue({ RespawnTime: 5 }, [botai], ctx)).toEqual({
+      RespawnTime: 5,
+      BotAI: 1,
+    });
+    // A value already set, another struct, or no world: left alone.
+    expect(migrateValue({ BotAI: null }, [botai], ctx)).toEqual({
+      BotAI: null,
+    });
+    expect(
+      migrateValue({ Radius: 1 }, [botai], {
+        ...ctx,
+        struct: 'BrickComponentData_PointLight',
+      })
+    ).toEqual({ Radius: 1 });
+    expect(
+      migrateValue({ RespawnTime: 5 }, [botai], {
+        struct: 'BrickComponentData_BotSpawn',
+      })
+    ).toEqual({ RespawnTime: 5 });
   });
 });

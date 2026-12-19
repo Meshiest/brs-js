@@ -1,0 +1,7 @@
+# LF line endings on every system
+* text=auto eol=lf
+
+*.brdb binary
+*.brz binary
+*.png binary
+*.jpg binary

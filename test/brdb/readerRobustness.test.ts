@@ -107,6 +107,7 @@ const baseBrickChunkValue: Record<string, BrdbValue> = {
   BrickTypeIndices: [0],
   OwnerIndices: [0],
   OriginalOwnerIndices: [0],
+  AssemblyIds: [],
   RelativePositions: [{ X: -1024, Y: -1024, Z: -1018 }],
   Orientations: [16], // direction=4 (ZPositive), rotation=0
   CollisionFlags_Player: { Flags: [] },
@@ -116,10 +117,12 @@ const baseBrickChunkValue: Record<string, BrdbValue> = {
   CollisionFlags_Weapon: { Flags: [] },
   CollisionFlags_Interaction: { Flags: [] },
   CollisionFlags_Physics: { Flags: [] },
+  IndestructibleFlags: { Flags: [] },
   VisibilityFlags: { Flags: [] },
   MaterialIndices: [0],
   ColorsAndAlphas: [{ R: 200, G: 100, B: 10, A: 5 }],
   bColorsAreLinear: false,
+  FormatVersion: 1,
 };
 
 function buildBricksFs(opts: {
@@ -220,6 +223,10 @@ describe('linear-to-sRGB color conversion', () => {
       ColorsAndAlphas: [{ ...entityColorsAllWhite, Color0: linearColor }],
       RemainingLifeSpans: [],
       PrefabSpawnInstanceIndices: [],
+      AssemblyIds: [],
+      UpperColorsAndAlphas: [],
+      TypeVersions: [],
+      FormatVersion: 1,
     };
     fs.set(
       'World/0/Entities/Chunks/0_0_0.mps',
@@ -230,6 +237,100 @@ describe('linear-to-sRGB color conversion', () => {
     // an untouched slot's white stays white after conversion (0 and 255 are
     // both fixed points of the formula)
     expect(entity.colors.Color1).toEqual(whiteColor);
+  });
+});
+
+describe('assembly, indestructible and upper color columns', () => {
+  /** One `Entity_Test` entity chunk encoded with `schema`. */
+  function entityFs(
+    schema: BrdbSchema,
+    extra: Record<string, BrdbValue>
+  ): MemFs {
+    const fs = withGlobalData({
+      EntityTypeNames: ['Entity_Test'],
+      EntityDataClassNames: ['None'],
+    });
+    fs.set('World/0/Entities/ChunksShared.schema', schema.toBinary());
+    fs.set(
+      'World/0/Entities/Chunks/0_0_0.mps',
+      schema.encode('BRSavedEntityChunkSoA', {
+        TypeCounters: [{ TypeIndex: 0, NumEntities: 1 }],
+        PersistentIndices: [2],
+        OwnerIndices: [0],
+        OriginalOwnerIndices: [0],
+        Locations: [{ X: 0, Y: 0, Z: 0 }],
+        Rotations: [{ X: 0, Y: 0, Z: 0, W: 1 }],
+        PhysicsLockedFlags: { Flags: [] },
+        PhysicsSleepingFlags: { Flags: [] },
+        LinearVelocities: [{ X: 0, Y: 0, Z: 0 }],
+        AngularVelocities: [{ X: 0, Y: 0, Z: 0 }],
+        ColorsAndAlphas: [entityColorsAllWhite],
+        RemainingLifeSpans: [],
+        bColorsAreLinear: false,
+        FormatVersion: 1,
+        PrefabSpawnInstanceIndices: [],
+        ...extra,
+      })
+    );
+    return fs;
+  }
+
+  test('bricks() reads the indestructible flag and assembly id', () => {
+    const fs = buildBricksFs({
+      chunkValue: {
+        ...baseBrickChunkValue,
+        AssemblyIds: [9],
+        IndestructibleFlags: { Flags: [1] },
+      },
+    });
+    const [brick] = [...new WorldReader(fs).bricks(1)];
+    expect(brick.indestructible).toBe(true);
+    expect(brick.assembly_id).toBe(9);
+  });
+
+  test('bricks() reads empty and absent columns as none', () => {
+    const empty = buildBricksFs({ chunkValue: baseBrickChunkValue });
+    const chunkSchema = schemaWithout(
+      'BRSavedBrickChunkSoA',
+      'BRSavedBrickChunkSoA',
+      'AssemblyIds',
+      'IndestructibleFlags'
+    );
+    const absent = buildBricksFs({
+      chunkSchema,
+      chunkValue: baseBrickChunkValue,
+    });
+    for (const fs of [empty, absent]) {
+      const [brick] = [...new WorldReader(fs).bricks(1)];
+      expect(brick.indestructible).toBe(false);
+      expect(brick.assembly_id).toBe(0);
+    }
+  });
+
+  test('entityChunk reads upper colors and the assembly id', () => {
+    const upper = { R: 10, G: 20, B: 30, A: 200 };
+    const fs = entityFs(embeddedSchema('BRSavedEntityChunkSoA'), {
+      AssemblyIds: [4],
+      UpperColorsAndAlphas: [{ ...entityColorsAllWhite, Color7: upper }],
+      TypeVersions: [1],
+    });
+    const [entity] = new WorldReader(fs).entityChunk({ x: 0, y: 0, z: 0 });
+    expect(entity.assemblyId).toBe(4);
+    expect(entity.upperColors?.Color7).toEqual(upper);
+  });
+
+  test('entityChunk reads a save without the new columns', () => {
+    const schema = schemaWithout(
+      'BRSavedEntityChunkSoA',
+      'BRSavedEntityChunkSoA',
+      'AssemblyIds',
+      'UpperColorsAndAlphas',
+      'TypeVersions'
+    );
+    const fs = entityFs(schema, {});
+    const [entity] = new WorldReader(fs).entityChunk({ x: 0, y: 0, z: 0 });
+    expect(entity.assemblyId).toBe(0);
+    expect(entity.upperColors).toBeNull();
   });
 });
 
@@ -294,6 +395,13 @@ describe('unbounded-counter guards on hostile input', () => {
       JointInitialRelativeRotations: [],
       MicrochipBrickIndices: [],
       MicrochipBrickGridReferences: [],
+      WirePortLabelBrickIndices: [],
+      WirePortLabelComponentTypeIndices: [],
+      WirePortLabelPortIndices: [],
+      WirePortLabels: [],
+      WirePortLabelColors: [],
+      ComponentTypeVersions: [1],
+      FormatVersion: 1,
     };
     fs.set(
       'World/0/Bricks/Grids/1/Components/0_0_0.mps',
@@ -324,7 +432,11 @@ describe('unbounded-counter guards on hostile input', () => {
       ColorsAndAlphas: [],
       RemainingLifeSpans: [],
       PrefabSpawnInstanceIndices: [],
+      AssemblyIds: [],
+      UpperColorsAndAlphas: [],
+      TypeVersions: [],
       bColorsAreLinear: false,
+      FormatVersion: 1,
     };
     fs.set(
       'World/0/Entities/Chunks/0_0_0.mps',
@@ -352,6 +464,13 @@ describe('duplicated ComponentBrickIndices tolerance', () => {
     JointInitialRelativeRotations: [],
     MicrochipBrickIndices: [],
     MicrochipBrickGridReferences: [],
+    WirePortLabelBrickIndices: [],
+    WirePortLabelComponentTypeIndices: [],
+    WirePortLabelPortIndices: [],
+    WirePortLabels: [],
+    WirePortLabelColors: [],
+    ComponentTypeVersions: [],
+    FormatVersion: 1,
   };
 
   function componentFs(opts: {
@@ -517,7 +636,11 @@ describe('entityChunk legacy field fallbacks', () => {
       ColorsAndAlphas: [entityColorsAllWhite],
       RemainingLifeSpans: [],
       PrefabSpawnInstanceIndices: [],
+      AssemblyIds: [],
+      UpperColorsAndAlphas: [],
+      TypeVersions: [],
       bColorsAreLinear: false,
+      FormatVersion: 1,
     };
     fs.set(
       'World/0/Entities/Chunks/0_0_0.mps',
@@ -567,7 +690,11 @@ describe('entityChunk legacy field fallbacks', () => {
       ColorsAndAlphas: [entityColorsAllWhite],
       RemainingLifeSpans: [],
       PrefabSpawnInstanceIndices: [],
+      AssemblyIds: [],
+      UpperColorsAndAlphas: [],
+      TypeVersions: [],
       bColorsAreLinear: false,
+      FormatVersion: 1,
     };
     const w = new ByteWriter();
     entitySchema.writeValue(w, 'BRSavedEntityChunkSoA', soaValue);
@@ -583,6 +710,7 @@ describe('entityChunk legacy field fallbacks', () => {
       CustomProperties: { $map: [] },
       // current-build fields
       CollisionQuality: 0,
+      bIndestructible: false,
       GameModeTeamName: '',
       bDetectableByAnyone: false,
     });
@@ -628,7 +756,11 @@ describe('entityChunk legacy field fallbacks', () => {
       ColorsAndAlphas: [entityColorsAllWhite],
       RemainingLifeSpans: [],
       PrefabSpawnInstanceIndices: [],
+      AssemblyIds: [],
+      UpperColorsAndAlphas: [],
+      TypeVersions: [],
       bColorsAreLinear: false,
+      FormatVersion: 1,
     };
     fs.set(
       'World/0/Entities/Chunks/0_0_0.mps',

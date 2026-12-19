@@ -9,7 +9,16 @@ export * from './brs/types';
 // https://i.imgur.com/cv1fDWs.png
 const brs = { read, write, utils, constants, types, brdb };
 export { read, write, utils, constants, types, brdb };
-export { Brdb, World, WorldReader, writeBrzLegacy } from './brdb';
+export {
+  Brdb,
+  bundleDependency,
+  Mod,
+  World,
+  WORLD_ENVIRONMENTS,
+  WorldReader,
+  writeBrzLegacy,
+} from './brdb';
+export type { WorldEnvironment } from './brdb';
 export default brs;
 
 if (typeof window !== 'undefined') {

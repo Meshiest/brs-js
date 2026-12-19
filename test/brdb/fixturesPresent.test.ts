@@ -39,7 +39,11 @@ describe.skipIf(!hasFixtures)('brdb fixtures (run `just fixtures`)', () => {
       expect(db[15]).toBe(0);
     }
     const hashes = JSON.parse(fixture('hashes.json').toString('utf8'));
-    expect(Object.keys(hashes).sort()).toEqual(WORLDS);
+    expect(Object.keys(hashes).sort()).toEqual([...WORLDS, 'mod'].sort());
+    // the mod package fixture: a BRZ with no World/
+    expect(Array.from(fixture('mod_raw.brz').subarray(0, 4))).toEqual([
+      0x42, 0x52, 0x5a, 0x00,
+    ]);
     expect(Object.keys(hashes.brick)).toHaveLength(15);
     for (const entry of Object.values<any>(hashes.brick)) {
       expect(entry.blake3).toMatch(/^[0-9a-f]{64}$/);

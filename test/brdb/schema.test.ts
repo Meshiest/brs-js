@@ -53,6 +53,7 @@ test('parsed model shape: BRSavedBrickChunkSoA', () => {
     'BrickTypeIndices',
     'OwnerIndices',
     'OriginalOwnerIndices',
+    'AssemblyIds',
     'RelativePositions',
     'Orientations',
     'CollisionFlags_Player',
@@ -62,10 +63,12 @@ test('parsed model shape: BRSavedBrickChunkSoA', () => {
     'CollisionFlags_Weapon',
     'CollisionFlags_Interaction',
     'CollisionFlags_Physics',
+    'IndestructibleFlags',
     'VisibilityFlags',
     'MaterialIndices',
     'ColorsAndAlphas',
     'bColorsAreLinear',
+    'FormatVersion',
   ]);
   expect(soa.get('RelativePositions')).toEqual({
     kind: 'flatarray',

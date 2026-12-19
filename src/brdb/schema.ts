@@ -292,6 +292,36 @@ function readPropDesc(r: ByteReader): PropDesc {
   throw new Error(`brdb: unsupported property marker 0x${m.toString(16)}`);
 }
 
+/** The union of a bit-flag enum's flags (without its `_MAX`), or `null`
+ * when the enum is stored by index. A bit-flag enum (every declared value 0
+ * or a power of two, not just the indices, like `EBrickCollisionChannels`)
+ * is stored as a mask of its flags. */
+export function enumFlagMask(values: ReadonlyMap<string, number>) {
+  let mask = 0;
+  let indexed = true;
+  let i = 0;
+  for (const [name, value] of values) {
+    indexed &&= value === i++;
+    if (name.endsWith('_MAX')) continue;
+    if (value < 0 || value > 0x40000000 || (value & (value - 1)) !== 0)
+      return null;
+    mask |= value;
+  }
+  return indexed ? null : mask;
+}
+
+/** Whether `value` is a stored value of an enum: an index into its names,
+ * or for a bit-flag enum a mask of its flags. */
+export function enumAccepts(
+  values: ReadonlyMap<string, number>,
+  value: number
+) {
+  if (!Number.isInteger(value) || value < 0) return false;
+  if (value < values.size) return true;
+  const mask = enumFlagMask(values);
+  return mask !== null && value <= 0x7fffffff && (value & ~mask) === 0;
+}
+
 function readEnumSection(r: ByteReader) {
   const enums = new Map<string, Map<string, number>>();
   for (let i = 0, n = rdMapLen(r); i < n; i++) {
@@ -917,11 +947,11 @@ export class BrdbSchema {
     const enumTy = this.enums.get(ty);
     if (enumTy) {
       const ordinal = value as number;
-      if (ordinal < 0 || ordinal >= enumTy.size)
+      if (!enumAccepts(enumTy, ordinal))
         throw new RangeError(
           `brdb: enum ${ty} ordinal ${ordinal} out of bounds`
         );
-      return mpUint(w, ordinal); // ordinal, NOT the declared value
+      return mpUint(w, ordinal); // ordinal (or flag mask), NOT the declared value
     }
     const struct = this.structs.get(ty);
     if (struct) {
@@ -1198,7 +1228,7 @@ export class BrdbSchema {
     const enumTy = this.enums.get(ty);
     if (enumTy) {
       const ordinal = rdUint(r);
-      if (ordinal >= enumTy.size)
+      if (!enumAccepts(enumTy, ordinal))
         throw new RangeError(
           `brdb: enum ${ty} ordinal ${ordinal} out of bounds`
         );

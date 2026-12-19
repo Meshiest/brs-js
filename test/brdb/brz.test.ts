@@ -85,6 +85,35 @@ test('corruption is detected', () => {
   expect(() => BrzReader.from(corrupted)).toThrow(/hash/i);
 });
 
+test('a crafted index size is refused before it is allocated', () => {
+  const bytes = writeBrzContainer(tree);
+  const crafted = bytes.slice();
+  const view = new DataView(crafted.buffer);
+  crafted[4] = 1; // zstd index
+  view.setInt32(5, 2_000_000_000, true); // declared uncompressed size
+  expect(() => BrzReader.from(crafted)).toThrow(/limit/);
+});
+
+test('index counts larger than the index are refused', () => {
+  const bytes = writeBrzContainer(tree);
+  const crafted = bytes.slice();
+  new DataView(crafted.buffer).setInt32(45, 100_000_000, true); // folder count
+  // the hash covers the index, so this fails either way; the count check
+  // must not allocate first
+  expect(() => BrzReader.from(crafted)).toThrow(/brdb:/);
+});
+
+test('files over maxBlobBytes are refused', () => {
+  const big = utf8('a'.repeat(4096));
+  const bytes = writeBrzContainer([['big.txt', file(big)]], {
+    compress: data => zstdCompressSync(data),
+  });
+  expect(BrzReader.from(bytes).readFile('big.txt')).toEqual(big);
+  const capped = BrzReader.from(bytes, { maxBlobBytes: 1024 });
+  expect(() => capped.readFile('big.txt')).toThrow(/limit/);
+  expect(() => BrzReader.from(bytes, { maxIndexBytes: 4 })).toThrow(/limit/);
+});
+
 test('reads a variant with a zstd-compressed index (method=1)', () => {
   const original = writeBrzContainer(tree);
   const view = new DataView(
@@ -162,8 +191,8 @@ describe('BrzReader WorldFs seam', () => {
 
 describe.skipIf(!hasFixtures)('rust fixture archives', () => {
   const expectedBrickPaths = [
-    'Meta/Bundle.json',
-    'Meta/World.json',
+    'bundle.json',
+    'world.json',
     'World/0/GlobalData.schema',
     'World/0/GlobalData.mps',
     'World/0/Owners.schema',

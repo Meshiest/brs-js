@@ -140,15 +140,13 @@ describe('bundle meta', () => {
       ],
     };
     const entries = saveToPendingFs(save as any);
-    const meta = entries.find(([n]) => n === 'Meta')![1] as any;
-    const bundleBytes = meta.children.find(([n]: any) => n === 'Bundle.json')[1]
+    const bundleBytes = (entries.find(([n]) => n === 'bundle.json')![1] as any)
       .content;
     const bundle = JSON.parse(new TextDecoder().decode(bundleBytes));
     expect(bundle.authors).toEqual([
-      { iD: '12345678-9abc-4def-8123-456789abcdef', name: 'author' },
+      { id: '12345678-9abc-4def-8123-456789abcdef', name: 'author' },
     ]);
-    // Default output shape is otherwise unchanged (fixture-byte stability).
-    expect(bundle).not.toHaveProperty('color');
+    expect(bundle.color).toEqual({ r: 1, g: 1, b: 1, a: 1 });
   });
 
   test('author without id falls back to the zero guid', () => {
@@ -156,14 +154,13 @@ describe('bundle meta', () => {
       author: { name: 'author' },
       bricks: [],
     } as any);
-    const meta = entries.find(([n]) => n === 'Meta')![1] as any;
     const bundle = JSON.parse(
       new TextDecoder().decode(
-        meta.children.find(([n]: any) => n === 'Bundle.json')[1].content
+        (entries.find(([n]) => n === 'bundle.json')![1] as any).content
       )
     );
     expect(bundle.authors).toEqual([
-      { iD: '00000000-0000-0000-0000-000000000000', name: 'author' },
+      { id: '00000000-0000-0000-0000-000000000000', name: 'author' },
     ]);
   });
 });
@@ -193,8 +190,8 @@ describe('edge cases', () => {
     const reader = BrzReader.from(writeBrzLegacy({ bricks: [] }));
     // no bricks -> no Chunks folder, but ChunkIndex.mps and Entities remain
     expect(reader.listPaths()).toEqual([
-      'Meta/Bundle.json',
-      'Meta/World.json',
+      'bundle.json',
+      'world.json',
       'World/0/GlobalData.schema',
       'World/0/GlobalData.mps',
       'World/0/Owners.schema',
@@ -210,7 +207,7 @@ describe('edge cases', () => {
     ]);
   });
 
-  test('Bundle.json mapping and overrides', () => {
+  test('bundle.json mapping and overrides', () => {
     const reader = BrzReader.from(
       writeBrzLegacy(
         {
@@ -225,38 +222,43 @@ describe('edge cases', () => {
       )
     );
     const bundle = JSON.parse(
-      new TextDecoder().decode(reader.readFile('Meta/Bundle.json'))
+      new TextDecoder().decode(reader.readFile('bundle.json'))
     );
     expect(bundle).toEqual({
       type: 'World',
-      iD: '00000000-0000-0000-0000-000000000000',
+      id: '00000000-0000-0000-0000-000000000000',
+      modId: '',
       name: 'My World',
       version: '',
+      galleryVersion: 0,
       tags: [],
-      // authors are game-shaped { iD, name } objects
-      authors: [{ iD: '12345678-9abc-4def-8123-456789abcdef', name: 'author' }],
+      authors: [{ id: '12345678-9abc-4def-8123-456789abcdef', name: 'author' }],
       createdAt: '0001.01.01-00.00.00',
       updatedAt: '0001.01.01-00.00.00',
       description: 'Hello',
+      color: { r: 1, g: 1, b: 1, a: 1 },
       dependencies: [],
       gameVersion: 'CL0',
     });
     // key order must match serde's declaration order for byte parity
     expect(Object.keys(bundle)).toEqual([
       'type',
-      'iD',
+      'id',
+      'modId',
       'name',
       'version',
+      'galleryVersion',
       'tags',
       'authors',
       'createdAt',
       'updatedAt',
       'description',
+      'color',
       'dependencies',
       'gameVersion',
     ]);
     expect(
-      JSON.parse(new TextDecoder().decode(reader.readFile('Meta/World.json')))
+      JSON.parse(new TextDecoder().decode(reader.readFile('world.json')))
     ).toEqual({
       environment: 'Space',
     });

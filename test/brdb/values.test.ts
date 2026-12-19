@@ -164,6 +164,7 @@ describe.skipIf(!hasFixtures)(
         BrickTypeIndices: [0],
         OwnerIndices: [0],
         OriginalOwnerIndices: [0],
+        AssemblyIds: [], // no brick has an assembly
         RelativePositions: [{ X: -1024, Y: -1024, Z: -1018 }], // (0,0,6) − 1024
         Orientations: [16], // ZPositive<<2 | Deg0
         CollisionFlags_Player: bit1,
@@ -173,10 +174,12 @@ describe.skipIf(!hasFixtures)(
         CollisionFlags_Weapon: bit1,
         CollisionFlags_Interaction: bit1,
         CollisionFlags_Physics: bit1,
+        IndestructibleFlags: { Flags: [] }, // no brick is indestructible
         VisibilityFlags: bit1,
         MaterialIndices: [0],
         ColorsAndAlphas: [{ R: 255, G: 0, B: 0, A: 5 }], // A = material_intensity
         bColorsAreLinear: false,
+        FormatVersion: 1,
       });
     });
 

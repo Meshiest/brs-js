@@ -9,9 +9,17 @@ import type { WriteSaveObject } from '../brs/types';
 import { BitFlags } from './bits';
 import { BrzContainerOptions, Compressor, writeBrzContainer } from './brz';
 import { ByteWriter } from './bytes';
+import {
+  BRICK_CHUNK_FORMAT_VERSION,
+  COMPONENT_CHUNK_FORMAT_VERSION,
+  ENTITY_CHUNK_FORMAT_VERSION,
+  WIRE_CHUNK_FORMAT_VERSION,
+  componentVersion,
+} from './componentVersion';
 import { BRICK_HALF_EXTENTS } from './brickSizes';
 import { isProceduralAsset } from './catalog';
 import {
+  COMPONENT_ASSET_DEFAULTS,
   COMPONENT_STRUCT_DEFAULTS,
   COMPONENT_TYPE_STRUCTS,
   ENTITY_TYPE_STRUCTS,
@@ -20,6 +28,7 @@ import type { ComponentTypeDataMap } from './componentTypes';
 import { fastPathsEnabled } from './fastPaths';
 import { BrGuid, PUBLIC_GUID, uuidToGuid } from './guid';
 import { file, folder, PendingEntry } from './pending';
+import { EnvironmentPreset, TerrainSettings } from './preset';
 import { BrdbSchema, BrdbValue, embeddedSchema, SchemaFormat } from './schema';
 import { EmbeddedSchemaName, SCHEMAS } from './schemas';
 import {
@@ -30,19 +39,42 @@ import {
   writeBrickChunk,
   writeWireChunk,
 } from './soaWriters';
+import { Terrain } from './terrain';
 import { WritePlanner } from './writePlan';
 
 export const CHUNK_SIZE = 2048;
 export const CHUNK_HALF = 1024;
+/** The TypeVersions entry written for each entity type run: the version the
+ * game writes for every current entity type. */
+export const ENTITY_TYPE_VERSION = 1;
 
-/** One entry of Bundle.json's `authors` array as the game writes it. */
+/** The all-zero GUID the game uses for unset ids. */
+const ZERO_GUID = '00000000-0000-0000-0000-000000000000';
+
+/** Where a bundle keeps its metadata files, mirroring brdb's `BundleLayout`.
+ * Both are read; brs-js writes `'Root'`.
+ * - `'Meta'`: before EA4, `Meta/Bundle.json`, `Meta/World.json`,
+ *   `Meta/Prefab.json`, `Meta/Screenshot.jpg`, `Meta/Thumbnail.png`, with
+ *   `iD` keys.
+ * - `'Root'`: EA4, `bundle.json`, `world.json`, `prefab.json`,
+ *   `screenshot.jpg`, `thumbnail.png` at the root, with `id` keys. */
+export type BundleLayout = 'Meta' | 'Root';
+
+/** The path of a metadata file in a layout; `name` is its root name, such
+ * as `'bundle.json'`. */
+export function bundleLayoutPath(layout: BundleLayout, name: string): string {
+  return layout === 'Root'
+    ? name
+    : `Meta/${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
+/** One entry of `bundle.json`'s `authors` array. */
 export interface BundleAuthor {
-  iD: string;
+  id: string;
   name: string;
 }
 
-/** Bundle.json `color` (RGBA, 0..=1 floats; the game writes whole numbers
- * for white). */
+/** `bundle.json` `color` (RGBA, 0..=1 floats). */
 export interface BundleColor {
   r: number;
   g: number;
@@ -50,33 +82,200 @@ export interface BundleColor {
   a: number;
 }
 
-export interface BundleJson {
+/** A mod a bundle depends on: one entry of `bundle.json`'s `dependencies`.
+ * Hand-written mod bundles may give just `modId` and `version`;
+ * {@link parseBundleJson} fills in the rest. Unknown fields are kept. */
+export interface BundleDependency {
+  id: string;
+  modId: string;
+  name: string;
+  /** A version requirement, such as `'>=0.4.0'`. */
+  version: string;
+  /** `'Required'` for every dependency seen so far. */
   type: string;
-  iD: string;
+  /** Load order relative to the dependency: `'After'` so far. */
+  order: string;
+  bAutoDetected: boolean;
+  [extra: string]: unknown;
+}
+
+/** `bundle.json`, the metadata every bundle (world, prefab or mod) has,
+ * mirroring brdb's `BundleJson`. Unknown fields are kept. */
+export interface BundleJson {
+  /** `'World'`, `'Prefab'` or `'Mod'`. */
+  type: string;
+  id: string;
+  /** The mod id (`[a-z0-9_]+`) of a `'Mod'` bundle; empty otherwise. */
+  modId: string;
   name: string;
   version: string;
+  /** 0 for bundles never published to the gallery. */
+  galleryVersion: number;
   tags: string[];
   authors: BundleAuthor[];
   createdAt: string;
   updatedAt: string;
   description: string;
-  /** Absent in older generated bundles; the game always writes it. */
-  color?: BundleColor;
-  dependencies: unknown[];
+  color: BundleColor;
+  dependencies: BundleDependency[];
   gameVersion: string;
+  [extra: string]: unknown;
 }
+
+const BUNDLE_KEYS = [
+  'type',
+  'id',
+  'modId',
+  'name',
+  'version',
+  'galleryVersion',
+  'tags',
+  'authors',
+  'createdAt',
+  'updatedAt',
+  'description',
+  'color',
+  'dependencies',
+  'gameVersion',
+] as const;
+const DEPENDENCY_KEYS = [
+  'id',
+  'modId',
+  'name',
+  'version',
+  'type',
+  'order',
+  'bAutoDetected',
+] as const;
+
+/** The bundle a generated world starts from (brdb's `BundleJson::default`). */
+export function defaultBundleJson(): BundleJson {
+  return {
+    type: 'World',
+    id: ZERO_GUID,
+    modId: '',
+    name: '',
+    version: '',
+    galleryVersion: 0,
+    tags: [],
+    authors: [],
+    createdAt: '0001.01.01-00.00.00',
+    updatedAt: '0001.01.01-00.00.00',
+    description: 'A Generated World',
+    color: { r: 1, g: 1, b: 1, a: 1 },
+    dependencies: [],
+    gameVersion: 'CL0',
+  };
+}
+
+/** A required dependency on `modId`, loaded after it. */
+export function bundleDependency(
+  modId: string,
+  version: string
+): BundleDependency {
+  return {
+    id: ZERO_GUID,
+    modId,
+    name: '',
+    version,
+    type: 'Required',
+    order: 'After',
+    bAutoDetected: false,
+  };
+}
+
+const record = (v: unknown): Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : {};
+
+/** Read `bundle.json` from either layout: `iD` keys are read as `id`,
+ * authors stored as bare names (bundles brdb wrote before 0.7) get the zero
+ * id, and missing fields take their defaults. */
+export function parseBundleJson(json: unknown): BundleJson {
+  const raw = { ...record(json) };
+  if (!('id' in raw) && 'iD' in raw) raw.id = raw.iD;
+  delete raw.iD;
+  const out: BundleJson = { ...defaultBundleJson() };
+  for (const [k, v] of Object.entries(raw)) if (v !== undefined) out[k] = v;
+  out.authors = (Array.isArray(raw.authors) ? raw.authors : []).map(a => {
+    if (typeof a === 'string') return { id: ZERO_GUID, name: a };
+    const r = record(a);
+    return { id: String(r.id ?? r.iD ?? ''), name: String(r.name ?? '') };
+  });
+  out.dependencies = (
+    Array.isArray(raw.dependencies) ? raw.dependencies : []
+  ).map(
+    d => ({ ...bundleDependency('', ''), ...record(d) } as BundleDependency)
+  );
+  return out;
+}
+
+// Known keys in order, then unknown keys sorted, as brdb writes them.
+const ordered = (
+  value: Record<string, unknown>,
+  keys: readonly string[]
+): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const k of keys) out[k] = value[k];
+  for (const k of Object.keys(value)
+    .filter(k => !keys.includes(k))
+    .sort())
+    out[k] = value[k];
+  return out;
+};
+
+/** `bundle.json` the way the game writes it since EA4, byte for byte what
+ * brdb writes. */
+export function serializeBundleJson(bundle: BundleJson): string {
+  return JSON.stringify(
+    ordered(
+      {
+        ...bundle,
+        authors: bundle.authors.map(a => ({ id: a.id, name: a.name })),
+        color: {
+          r: bundle.color.r,
+          g: bundle.color.g,
+          b: bundle.color.b,
+          a: bundle.color.a,
+        },
+        dependencies: bundle.dependencies.map(d => ordered(d, DEPENDENCY_KEYS)),
+      },
+      BUNDLE_KEYS
+    )
+  );
+}
+
+/** The world.json environments the game ships, mirroring brdb's
+ * `WorldJson::PLATE` and the rest. */
+export const WORLD_ENVIRONMENTS = {
+  /** The flat baseplate, the default. */
+  PLATE: 'Plate',
+  /** The Peaks landscape (a fixed map, not voxel terrain). */
+  PEAKS: 'Peaks',
+  SPACE: 'Space',
+  /** The studio, with its day and night scenarios. */
+  STUDIO: 'Studio',
+  /** Generated voxel terrain; see `World.useVoxelTerrain`. */
+  VOXEL_TERRAIN: 'VoxelTerrain',
+} as const;
+
+/** One of {@link WORLD_ENVIRONMENTS}' values. */
+export type WorldEnvironment =
+  typeof WORLD_ENVIRONMENTS[keyof typeof WORLD_ENVIRONMENTS];
 
 export interface WriteBrzOptions {
   /** zstd compressor for blobs; omitted -> all blobs stored raw (valid, and
    * what the byte-parity gates compare against). */
   compress?: Compressor;
-  /** Meta/World.json environment. save.map is NOT used. Default "Plate". */
-  environment?: string;
-  /** Meta/Bundle.json field overrides. */
+  /** world.json environment, usually one of {@link WORLD_ENVIRONMENTS}.
+   * save.map is NOT used. Default "Plate". */
+  environment?: WorldEnvironment | (string & {});
+  /** bundle.json field overrides. */
   bundle?: Partial<BundleJson>;
-  /** Meta/Thumbnail.png content; omitted -> file not written. */
+  /** thumbnail.png content; omitted -> file not written. */
   thumbnail?: Uint8Array;
-  /** Meta/Screenshot.jpg content; omitted -> file not written. The game
+  /** screenshot.jpg content; omitted -> file not written. The game
    * reads it for world previews, and for prefab previews when present. */
   screenshot?: Uint8Array;
   /** External asset table ({type, name} pairs, e.g. type
@@ -85,8 +284,8 @@ export interface WriteBrzOptions {
    * store an index into this table; null stays null. Default empty;
    * WorldReader.externalAssets() reads the same shape back. */
   externalAssets?: { type: string; name: string }[];
-  /** Meta/Prefab.json content, written verbatim; when set the bundle is a
-   * prefab (Bundle.json type "Prefab" + Prefab.json, no World.json, so the
+  /** prefab.json content, written verbatim; when set the bundle is a
+   * prefab (bundle.json type "Prefab" + prefab.json, no world.json, so the
    * `environment` option is unused). Pair with WorldReader.prefabJson()
    * to keep a clipboard prefab's paste pivots/offset through a round
    * trip. The World builder's makePrefab() computes this from the
@@ -137,6 +336,22 @@ const ENTITY_STRUCT_DEFAULTS: ReadonlyMap<
   ],
 ]);
 
+/** Every collision channel: what the game saves for a placed wheel. Zero
+ * would be a wheel that collides with nothing (saves from before the field
+ * have none). */
+const WHEEL_DEFAULTS: Readonly<Record<string, BrdbValue>> = {
+  CollisionChannels: 127,
+};
+
+function entityStructDefaults(
+  className: string
+): Readonly<Record<string, BrdbValue>> | undefined {
+  return (
+    ENTITY_STRUCT_DEFAULTS.get(className) ??
+    (className.startsWith('BP_Entity_Wheel_') ? WHEEL_DEFAULTS : undefined)
+  );
+}
+
 /** A brdb-native component on a brick. Legacy brs components
  * (save.components / brick.components) are NOT converted. */
 /** Typed component input: known component types complete their `data`
@@ -182,6 +397,11 @@ export interface BrdbBrickExtras {
   /** Required for procedural assets; optional for basic (non-procedural)
    * assets, whose size is fixed by the asset and never stored. */
   size?: WriteSaveObject['bricks'][number]['size'];
+  /** destruction cannot remove this brick, even where the game mode allows
+   * it; default false */
+  indestructible?: boolean;
+  /** the assembly this brick belongs to; default 0 (none) */
+  assembly_id?: number;
 }
 
 export interface BrdbSaveExtras {
@@ -239,6 +459,8 @@ interface Brick {
   intensity: number;
   color: [number, number, number];
   ownerIndex: number;
+  indestructible: boolean;
+  assemblyId: number;
   components: BrdbComponentInput[];
 }
 
@@ -344,6 +566,16 @@ function normalizeBricks(save: WriteBrzInput): Brick[] {
       throw new Error(
         `brdb: ${at}: owner_index ${ownerIndex} out of range (0..${numOwners})`
       );
+    const extras = brick as BrdbBrickExtras;
+    const assemblyId = extras.assembly_id ?? 0;
+    if (
+      !Number.isInteger(assemblyId) ||
+      assemblyId < 0 ||
+      assemblyId > 0xffffffff
+    )
+      throw new Error(
+        `brdb: ${at}: assembly_id must be u32, got ${assemblyId}`
+      );
     return {
       assetName,
       procedural,
@@ -357,6 +589,8 @@ function normalizeBricks(save: WriteBrzInput): Brick[] {
       intensity,
       color,
       ownerIndex,
+      indestructible: extras.indestructible ?? false,
+      assemblyId,
       components,
     };
   });
@@ -397,6 +631,9 @@ class ChunkBuilder implements BrickChunkColumns {
   typeIndices: number[] = [];
   ownerIndices: number[] = [];
   originalOwnerIndices: number[] = [];
+  // Empty-or-full, as the game writes them: started at the first brick that
+  // needs one, backfilling every brick before it.
+  assemblyIds: number[] = [];
   relPositions: { X: number; Y: number; Z: number }[] = [];
   orientations: number[] = [];
   private colPlayer = new BitFlags();
@@ -406,6 +643,7 @@ class ChunkBuilder implements BrickChunkColumns {
   private colWeapon = new BitFlags();
   private colInteraction = new BitFlags();
   private colPhysics = new BitFlags();
+  private indestructible = new BitFlags();
   private visibility = new BitFlags();
   materialIndices: number[] = [];
   colors: { R: number; G: number; B: number; A: number }[] = [];
@@ -446,6 +684,10 @@ class ChunkBuilder implements BrickChunkColumns {
     this.typeIndices.push(typeIndex);
     this.ownerIndices.push(b.ownerIndex);
     this.originalOwnerIndices.push(b.ownerIndex); // mirrors owner (legacy rule)
+    if (b.assemblyId !== 0 || this.assemblyIds.length > 0) {
+      while (this.assemblyIds.length < this.numBricks) this.assemblyIds.push(0);
+      this.assemblyIds.push(b.assemblyId);
+    }
     this.relPositions.push({ X: rel[0], Y: rel[1], Z: rel[2] });
     this.orientations.push(((b.direction & 0x7) << 2) | (b.rotation & 0x3));
     this.colPlayer.push(b.collision.player);
@@ -455,6 +697,11 @@ class ChunkBuilder implements BrickChunkColumns {
     this.colWeapon.push(b.collision.weapon);
     this.colInteraction.push(b.collision.interaction);
     this.colPhysics.push(b.collision.physics);
+    if (b.indestructible || this.indestructible.length > 0) {
+      while (this.indestructible.length < this.numBricks)
+        this.indestructible.push(false);
+      this.indestructible.push(b.indestructible);
+    }
     this.visibility.push(b.visible);
     this.materialIndices.push(reg.materials.indexOf(b.materialName));
     this.colors.push({
@@ -466,7 +713,7 @@ class ChunkBuilder implements BrickChunkColumns {
     this.numBricks += 1;
   }
 
-  /** The eight packed boolean columns, in schema order. */
+  /** The nine packed boolean columns, in schema order. */
   get bitColumns(): number[][] {
     return [
       this.colPlayer.bytes,
@@ -476,6 +723,7 @@ class ChunkBuilder implements BrickChunkColumns {
       this.colWeapon.bytes,
       this.colInteraction.bytes,
       this.colPhysics.bytes,
+      this.indestructible.bytes,
       this.visibility.bytes,
     ];
   }
@@ -506,6 +754,7 @@ class ChunkBuilder implements BrickChunkColumns {
       BrickTypeIndices: this.typeIndices,
       OwnerIndices: this.ownerIndices,
       OriginalOwnerIndices: this.originalOwnerIndices,
+      AssemblyIds: this.assemblyIds,
       RelativePositions: this.relPositions,
       Orientations: this.orientations,
       CollisionFlags_Player: this.colPlayer.toValue(),
@@ -515,10 +764,12 @@ class ChunkBuilder implements BrickChunkColumns {
       CollisionFlags_Weapon: this.colWeapon.toValue(),
       CollisionFlags_Interaction: this.colInteraction.toValue(),
       CollisionFlags_Physics: this.colPhysics.toValue(),
+      IndestructibleFlags: this.indestructible.toValue(),
       VisibilityFlags: this.visibility.toValue(),
       MaterialIndices: this.materialIndices,
       ColorsAndAlphas: this.colors,
       bColorsAreLinear: false, // new saves always store sRGB
+      FormatVersion: BRICK_CHUNK_FORMAT_VERSION,
     };
   }
 }
@@ -542,8 +793,13 @@ class ComponentChunkBuilder {
   private jointBrickIndices: number[] = [];
   private jointEntityReferences: number[] = [];
   private jointOffsets: { X: number; Y: number; Z: number }[] = [];
-  private jointRotations: { X: number; Y: number; Z: number; W: number }[] =
-    [];
+  private jointRotations: { X: number; Y: number; Z: number; W: number }[] = [];
+  // wire port labels on this chunk, as the game's parallel columns
+  private labelBrickIndices: number[] = [];
+  private labelComponentTypeIndices: number[] = [];
+  private labelPortIndices: number[] = [];
+  private labels: string[] = [];
+  private labelColors: { R: number; G: number; B: number; A: number }[] = [];
 
   get numComponents(): number {
     return this.instances.length;
@@ -573,6 +829,20 @@ class ComponentChunkBuilder {
     this.jointEntityReferences.push(entityReference);
     this.jointOffsets.push(offset);
     this.jointRotations.push(rotation);
+  }
+
+  addWireLabel(
+    brickIndex: number,
+    componentTypeIndex: number,
+    portIndex: number,
+    text: string,
+    color: [number, number, number]
+  ) {
+    this.labelBrickIndices.push(brickIndex);
+    this.labelComponentTypeIndices.push(componentTypeIndex);
+    this.labelPortIndices.push(portIndex);
+    this.labels.push(text);
+    this.labelColors.push({ R: color[0], G: color[1], B: color[2], A: 255 });
   }
 
   private runsOf(list: typeof this.instances) {
@@ -635,8 +905,14 @@ class ComponentChunkBuilder {
   /** Serialize this chunk's SoA plus its trailing per-instance data structs.
    * `planner` replays a compiled per-type plan (and precomputed field/struct
    * defaults) instead of materializing each instance with fillStruct; the
-   * generic path below is what it must reproduce byte for byte. */
-  toBytes(schema: BrdbSchema, planner: WritePlanner): Uint8Array {
+   * generic path below is what it must reproduce byte for byte.
+   * `versions` holds the current version of each component type, by type
+   * index. */
+  toBytes(
+    schema: BrdbSchema,
+    planner: WritePlanner,
+    versions: readonly number[]
+  ): Uint8Array {
     const { counters, instances } = this.grouped();
     const soa: BrdbValue = {
       ComponentTypeCounters: counters,
@@ -647,6 +923,13 @@ class ComponentChunkBuilder {
       JointInitialRelativeRotations: this.jointRotations,
       MicrochipBrickIndices: this.microchipBrickIndices,
       MicrochipBrickGridReferences: this.microchipGridReferences,
+      WirePortLabelBrickIndices: this.labelBrickIndices,
+      WirePortLabelComponentTypeIndices: this.labelComponentTypeIndices,
+      WirePortLabelPortIndices: this.labelPortIndices,
+      WirePortLabels: this.labels,
+      WirePortLabelColors: this.labelColors,
+      ComponentTypeVersions: counters.map(c => versions[c.TypeIndex] ?? 1),
+      FormatVersion: COMPONENT_CHUNK_FORMAT_VERSION,
     };
     const w = new ByteWriter(256 + 16 * instances.length);
     if (fastPathsEnabled()) {
@@ -691,7 +974,8 @@ interface NormEntity {
   sleeping: boolean;
   velocity: { X: number; Y: number; Z: number };
   angularVelocity: { X: number; Y: number; Z: number };
-  colors: { R: number; G: number; B: number; A: number }[]; // exactly 8
+  colors: { R: number; G: number; B: number; A: number }[]; // exactly 16
+  assemblyId: number;
   data: Record<string, BrdbValue>;
 }
 
@@ -724,12 +1008,23 @@ interface WorldModel {
     offset: { X: number; Y: number; Z: number };
     rotation: { X: number; Y: number; Z: number; W: number };
   }[];
-  /** Meta/Prefab.json content; non-null switches the bundle to a prefab
-   * (Bundle.json type "Prefab" + Prefab.json, no World.json) */
+  /** labels on wire output ports */
+  wireLabels?: (ModelWireEnd & {
+    text: string;
+    color: [number, number, number];
+  })[];
+  /** prefab.json content; non-null switches the bundle to a prefab
+   * (bundle.json type "Prefab" + prefab.json, no world.json) */
   prefab: Record<string, unknown> | null;
   /** Prefabs/ folder: embedded prefab archives as [root-relative path, raw
    * .brz bytes], insertion-ordered (order defines archive ids). */
   prefabs: [string, Uint8Array][];
+  /** world.json environment when the options don't set one */
+  environment?: string;
+  /** World/0/Environment.bp, written when set */
+  environmentPreset?: EnvironmentPreset | null;
+  /** World/0/Terrain, written when set */
+  terrain?: Terrain | null;
 }
 
 function ownerRowsFrom(
@@ -852,6 +1147,22 @@ function modelToPendingFs(
       ports.add(end.port);
     }
   });
+  (model.wireLabels ?? []).forEach((label, li) => {
+    const gridLen = model.grids[label.gridSlot]?.length ?? 0;
+    if (
+      !Number.isInteger(label.brickIndex) ||
+      label.brickIndex < 0 ||
+      label.brickIndex >= gridLen
+    )
+      throw new Error(
+        `brdb: wireLabels[${li}]: brick_index ${label.brickIndex} out of range`
+      );
+    if (!componentTypes.has(label.componentType))
+      throw new Error(
+        `brdb: wireLabels[${li}]: component type '${label.componentType}' is not used by any brick`
+      );
+    ports.add(label.port);
+  });
 
   // Entity type registry: first-seen, with the parallel class-name column.
   const entityTypes = new Registry();
@@ -879,6 +1190,43 @@ function modelToPendingFs(
     componentsSchema.setFormat(max.format());
   }
   if (format !== 'Auto') componentsSchema.setFormat(format);
+
+  // External asset table: the caller's, then the assets that omitted asset
+  // fields default to (COMPONENT_ASSET_DEFAULTS, e.g. BotSpawn.BotAI, where
+  // null turns the bot's AI off). An explicit null stays null.
+  const externalAssets = [...(options.externalAssets ?? [])];
+  let assetIndices: Map<string, number> | undefined;
+  const assetIndex = (type: string, name: string): number => {
+    if (!assetIndices) {
+      assetIndices = new Map();
+      externalAssets.forEach((a, i) => {
+        const key = `${a.type}\0${a.name}`;
+        if (!assetIndices!.has(key)) assetIndices!.set(key, i);
+      });
+    }
+    const key = `${type}\0${name}`;
+    let index = assetIndices.get(key);
+    if (index === undefined) {
+      index = externalAssets.push({ type, name }) - 1;
+      assetIndices.set(key, index);
+    }
+    return index;
+  };
+  const withAssetDefaults = (
+    structName: string,
+    data: Record<string, BrdbValue>
+  ): Record<string, BrdbValue> => {
+    const defaults = COMPONENT_ASSET_DEFAULTS.get(structName);
+    if (!defaults) return data;
+    const props = componentsSchema.structs.get(structName);
+    let out = data;
+    for (const [field, asset] of Object.entries(defaults)) {
+      if (data[field] !== undefined || !props?.has(field)) continue;
+      if (out === data) out = { ...data };
+      out[field] = assetIndex(asset.type, asset.name);
+    }
+    return out;
+  };
 
   // Owner table: row 0 = PUBLIC, then the save's owners.
   const ownerRows = model.ownerRows;
@@ -941,7 +1289,7 @@ function modelToPendingFs(
             typeIndex,
             localIndex,
             componentStructNames[typeIndex],
-            c.data ?? {}
+            withAssetDefaults(componentStructNames[typeIndex], c.data ?? {})
           );
         }
       }
@@ -979,6 +1327,22 @@ function modelToPendingFs(
       link.entityReference,
       link.offset,
       link.rotation
+    );
+  }
+
+  // Wire port labels land on the chunk holding the labeled brick.
+  for (const label of model.wireLabels ?? []) {
+    const pack = packs[label.gridSlot];
+    const loc = pack.brickLocations[label.brickIndex];
+    let cb = pack.componentChunks.get(loc.key);
+    if (!cb)
+      pack.componentChunks.set(loc.key, (cb = new ComponentChunkBuilder()));
+    cb.addWireLabel(
+      loc.localIndex,
+      componentTypes.indexOf(label.componentType),
+      ports.indexOf(label.port),
+      label.text,
+      label.color
     );
   }
 
@@ -1049,8 +1413,11 @@ function modelToPendingFs(
   const componentPlanner = new WritePlanner(componentsSchema, name =>
     COMPONENT_STRUCT_DEFAULTS.get(name)
   );
+  const componentVersions = componentTypes.names.map(ty =>
+    componentVersion(ty)
+  );
   const entityPlanner = new WritePlanner(entitySchema, name =>
-    ENTITY_STRUCT_DEFAULTS.get(name)
+    entityStructDefaults(name)
   );
   const fast = fastPathsEnabled();
   const brickFast = fast && brickChunkSchemaIsStandard(chunkSchema);
@@ -1063,6 +1430,7 @@ function modelToPendingFs(
         RemoteWireTargets: rows.remoteTargets,
         LocalWireTargets: rows.localTargets,
         PendingPropagationFlags: { Flags: [] },
+        FormatVersion: WIRE_CHUNK_FORMAT_VERSION,
       } as unknown as BrdbValue);
     const w = new ByteWriter(
       32 * rows.remoteSources.length + 16 * rows.localSources.length + 64
@@ -1080,7 +1448,7 @@ function modelToPendingFs(
     ComponentTypeNames: componentTypes.names,
     ComponentDataStructNames: componentStructNames,
     ComponentWirePortNames: ports.names,
-    ExternalAssetReferences: (options.externalAssets ?? []).map(a => ({
+    ExternalAssetReferences: externalAssets.map(a => ({
       PrimaryAssetType: a.type,
       PrimaryAssetName: a.name,
     })),
@@ -1119,6 +1487,10 @@ function modelToPendingFs(
   let entityChunkMps: Uint8Array | null = null;
   if (totalEntities > 0) {
     const counters: { TypeIndex: number; NumEntities: number }[] = [];
+    // Empty-or-full, as the game writes it.
+    const assemblyIds = model.entities.some(e => e.assemblyId !== 0)
+      ? model.entities.map(e => e.assemblyId)
+      : [];
     const locked = new BitFlags();
     const sleepingFlags = new BitFlags();
     for (const e of model.entities) {
@@ -1144,12 +1516,23 @@ function modelToPendingFs(
       LinearVelocities: model.entities.map(e => e.velocity),
       AngularVelocities: model.entities.map(e => e.angularVelocity),
       ColorsAndAlphas: model.entities.map(e =>
-        Object.fromEntries(e.colors.map((c, ci) => [`Color${ci}`, c]))
+        Object.fromEntries(
+          e.colors.slice(0, 8).map((c, ci) => [`Color${ci}`, c])
+        )
       ),
+      // Colors 8..15 of each entity's 16 slots.
+      UpperColorsAndAlphas: model.entities.map(e =>
+        Object.fromEntries(e.colors.slice(8).map((c, ci) => [`Color${ci}`, c]))
+      ),
+      AssemblyIds: assemblyIds,
+      // The data version of each type run (one per TypeCounters entry); the
+      // game writes 1 for every current entity type.
+      TypeVersions: counters.map(() => ENTITY_TYPE_VERSION),
       RemainingLifeSpans: model.entities.map(() => 0),
       bColorsAreLinear: false, // new saves always store sRGB
       // Latest only: authored entities were not spawned by a prefab spawner.
       PrefabSpawnInstanceIndices: model.entities.map(() => 0),
+      FormatVersion: ENTITY_CHUNK_FORMAT_VERSION,
     };
     if (fast) entityPlanner.write(w, 'BRSavedEntityChunkSoA', entitySoa);
     else entitySchema.writeValue(w, 'BRSavedEntityChunkSoA', entitySoa);
@@ -1165,7 +1548,7 @@ function modelToPendingFs(
             entitySchema.fillStruct(
               e.className,
               e.data,
-              ENTITY_STRUCT_DEFAULTS.get(e.className)
+              entityStructDefaults(e.className)
             )
           );
       } catch (err) {
@@ -1179,20 +1562,12 @@ function modelToPendingFs(
 
   const utf8 = new TextEncoder();
   const bundle: BundleJson = {
+    ...defaultBundleJson(),
     type: model.prefab ? 'Prefab' : 'World',
-    iD: DEFAULT_UUID,
-    name: '',
-    version: '',
-    tags: [],
-    // The game writes authors as { iD, name } objects.
     authors: model.author
-      ? [{ iD: model.author.id ?? DEFAULT_UUID, name: model.author.name }]
+      ? [{ id: model.author.id ?? DEFAULT_UUID, name: model.author.name }]
       : [],
-    createdAt: '0001.01.01-00.00.00',
-    updatedAt: '0001.01.01-00.00.00',
-    description: model.description ?? 'A Generated World',
-    dependencies: [],
-    gameVersion: 'CL0',
+    ...(model.description !== undefined && { description: model.description }),
     ...options.bundle,
   };
 
@@ -1246,7 +1621,11 @@ function modelToPendingFs(
               file(
                 pack.componentChunks
                   .get(k)!
-                  .toBytes(componentsSchema, componentPlanner)
+                  .toBytes(
+                    componentsSchema,
+                    componentPlanner,
+                    componentVersions
+                  )
               ),
             ])
         ),
@@ -1268,27 +1647,33 @@ function modelToPendingFs(
     return gridDir;
   };
 
-  const metaDir: PendingEntry[] = [
-    ['Bundle.json', file(utf8.encode(JSON.stringify(bundle)))],
+  // Since EA4 the metadata files sit at the root (older saves kept them in
+  // Meta/, which is only read). Prefabs write prefab.json (+ the optional
+  // screenshot/thumbnail) and omit world.json.
+  const metaFiles: PendingEntry[] = [
+    ['bundle.json', file(utf8.encode(serializeBundleJson(bundle)))],
   ];
   if (model.prefab) {
-    // Prefabs write Prefab.json (+ the optional Screenshot/Thumbnail) and
-    // omit World.json.
-    metaDir.push([
-      'Prefab.json',
+    metaFiles.push([
+      'prefab.json',
       file(utf8.encode(serializePrefabJson(model.prefab))),
     ]);
   }
   if (options.screenshot)
-    metaDir.push(['Screenshot.jpg', file(options.screenshot)]);
+    metaFiles.push(['screenshot.jpg', file(options.screenshot)]);
   if (options.thumbnail)
-    metaDir.push(['Thumbnail.png', file(options.thumbnail)]);
+    metaFiles.push(['thumbnail.png', file(options.thumbnail)]);
   if (!model.prefab)
-    metaDir.push([
-      'World.json',
+    metaFiles.push([
+      'world.json',
       file(
         utf8.encode(
-          JSON.stringify({ environment: options.environment ?? 'Plate' })
+          JSON.stringify({
+            environment:
+              options.environment ??
+              model.environment ??
+              WORLD_ENVIRONMENTS.PLATE,
+          })
         )
       ),
     ]);
@@ -1301,18 +1686,24 @@ function modelToPendingFs(
   if (entityChunkMps)
     entitiesDir.push(['Chunks', folder([['0_0_0.mps', file(entityChunkMps)]])]);
 
+  const worldDir: PendingEntry[] = [
+    ['GlobalData.schema', file(globalDataSchema.toBinary(format))],
+    ['GlobalData.mps', file(globalDataMps)],
+    ['Owners.schema', file(ownersSchema.toBinary(format))],
+    ['Owners.mps', file(ownersMps)],
+  ];
+  if (model.environmentPreset)
+    worldDir.push(['Environment.bp', file(model.environmentPreset.toBytes())]);
+  if (model.terrain) worldDir.push(['Terrain', model.terrain.toPending()]);
   const root: PendingEntry[] = [
-    ['Meta', folder(metaDir)],
+    ...metaFiles,
     [
       'World',
       folder([
         [
           '0',
           folder([
-            ['GlobalData.schema', file(globalDataSchema.toBinary(format))],
-            ['GlobalData.mps', file(globalDataMps)],
-            ['Owners.schema', file(ownersSchema.toBinary(format))],
-            ['Owners.mps', file(ownersMps)],
+            ...worldDir,
             [
               'Bricks',
               folder([
@@ -1381,8 +1772,11 @@ export interface BrdbEntityInput {
   sleeping?: boolean;
   linear_velocity?: { X: number; Y: number; Z: number };
   angular_velocity?: { X: number; Y: number; Z: number };
-  /** up to 8 entity palette colors; missing slots default to white */
+  /** up to 16 entity palette colors; missing slots default to white.
+   * Slots 8 to 15 are stored separately and only in saves that have them. */
   colors?: { R: number; G: number; B: number; A: number }[];
+  /** the assembly this entity belongs to; default 0 (none) */
+  assembly_id?: number;
   /** fields of the entity's data class struct; omitted fields zero-fill */
   data?: Record<string, BrdbValue>;
 }
@@ -1462,11 +1856,20 @@ function normalizeEntity(
       `brdb: entities[${i}]: owner_index ${ownerIndex} out of range (0..${numOwners})`
     );
   const colors = [...(e.colors ?? [])];
-  if (colors.length > 8)
+  if (colors.length > 16)
     throw new Error(
-      `brdb: entities[${i}]: at most 8 colors, got ${colors.length}`
+      `brdb: entities[${i}]: at most 16 colors, got ${colors.length}`
     );
-  while (colors.length < 8) colors.push({ R: 255, G: 255, B: 255, A: 255 });
+  while (colors.length < 16) colors.push({ R: 255, G: 255, B: 255, A: 255 });
+  const assemblyId = e.assembly_id ?? 0;
+  if (
+    !Number.isInteger(assemblyId) ||
+    assemblyId < 0 ||
+    assemblyId > 0xffffffff
+  )
+    throw new Error(
+      `brdb: entities[${i}]: assembly_id must be u32, got ${assemblyId}`
+    );
   return {
     type,
     className,
@@ -1478,6 +1881,7 @@ function normalizeEntity(
     velocity: e.linear_velocity ?? { X: 0, Y: 0, Z: 0 },
     angularVelocity: e.angular_velocity ?? { X: 0, Y: 0, Z: 0 },
     colors,
+    assemblyId,
     data: e.data ?? {},
   };
 }
@@ -1533,7 +1937,7 @@ function orientedHalfExtent(
   }
 }
 
-/** Meta/Prefab.json from the main-grid brick bounding box: all four pivots
+/** prefab.json from the main-grid brick bounding box: all four pivots
  * are the bounds box (in brick units), like the reference crate's
  * PrefabJson::from_bounds. Sub-grids are excluded because their bricks
  * live inside an entity. */
@@ -1620,6 +2024,11 @@ export class World {
   private wireList: { source: WorldWireEndpoint; target: WorldWireEndpoint }[] =
     [];
   private chipLinks: { brick: WorldBrickHandle; grid: WorldGridHandle }[] = [];
+  private labelList: {
+    port: WorldWireEndpoint;
+    text: string;
+    color: [number, number, number];
+  }[] = [];
   private jointLinks: {
     brick: WorldBrickHandle;
     entity: WorldEntityHandle;
@@ -1629,6 +2038,13 @@ export class World {
   private ownerList: NonNullable<WriteSaveObject['brick_owners']> = [];
   private prefabOptions: WorldPrefabOptions | null = null;
   private prefabList: [string, Uint8Array][] = [];
+  private worldEnvironment: string | undefined;
+  /** World/0/Environment.bp, written when set. Worlds without one use the
+   * game's default environment. */
+  environmentPreset: EnvironmentPreset | null = null;
+  /** World/0/Terrain, the voxel terrain edits, written when set. See
+   * useVoxelTerrain(). */
+  terrain: Terrain | null = null;
 
   /** Register an owner; returns its owner_index (0 is the built-in PUBLIC
    * owner, so the first added owner is index 1). */
@@ -1686,6 +2102,19 @@ export class World {
     this.wireList.push({ source, target });
   }
 
+  /** Label a wire output port; the game shows the label next to the port.
+   * Players label rerouter outputs in game. When the game loads a world it
+   * keeps labels on output ports only (not on input ports or components the
+   * brick lacks), one per port (the last), text cut to 32 characters, and
+   * no empty labels; the color is saved opaque. */
+  addWireLabel(
+    port: WorldWireEndpoint,
+    text: string,
+    color: [number, number, number] = [255, 255, 255]
+  ): void {
+    this.labelList.push({ port, text, color });
+  }
+
   /** Attach an entity (usually a sub-grid from `addBrickGrid`) to a joint
    * brick: the slider/servo/motor/bearing whose moving side carries it.
    * `offset`/`rotation` are the joint's initial relative transform as the
@@ -1741,8 +2170,21 @@ export class World {
     return { brick, grid };
   }
 
+  /** Make this a voxel terrain world: sets the world.json environment
+   * to VoxelTerrain (unless the write options set one), writes `settings`
+   * into the terrain group of the environment preset (starting a preset
+   * when there is none), and starts terrain with no edits when there is
+   * none. Returns the terrain. */
+  useVoxelTerrain(settings: TerrainSettings): Terrain {
+    this.worldEnvironment = WORLD_ENVIRONMENTS.VOXEL_TERRAIN;
+    this.environmentPreset ??= new EnvironmentPreset();
+    this.environmentPreset.setTerrain(settings);
+    this.terrain ??= new Terrain();
+    return this.terrain;
+  }
+
   /** Mark this world as a prefab bundle: Bundle.json type "Prefab" plus
-   * Meta/Prefab.json with pivots/bounds computed from the main-grid brick
+   * prefab.json with pivots/bounds computed from the main-grid brick
    * bounding box (World.json is omitted). */
   makePrefab(options: WorldPrefabOptions = {}): void {
     this.prefabOptions = options;
@@ -1819,6 +2261,14 @@ export class World {
             port: w.target.port,
           },
         })),
+        wireLabels: this.labelList.map(l => ({
+          gridSlot: l.port.brick.grid,
+          brickIndex: l.port.brick.index,
+          componentType: l.port.component_type,
+          port: l.port.port,
+          text: l.text,
+          color: l.color,
+        })),
         jointLinks: this.jointLinks.map(l => ({
           gridSlot: l.brick.grid,
           brickIndex: l.brick.index,
@@ -1835,6 +2285,9 @@ export class World {
           ? computePrefabJson(grids[0], this.prefabOptions)
           : options.prefab ?? null,
         prefabs: this.prefabList,
+        environment: this.worldEnvironment,
+        environmentPreset: this.environmentPreset,
+        terrain: this.terrain,
       },
       options
     );

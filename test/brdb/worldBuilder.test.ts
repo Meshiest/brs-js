@@ -109,14 +109,14 @@ describe('World builder', () => {
       },
     ]);
 
-    // prefab meta replaces World.json
+    // prefab meta replaces world.json
     const bz = BrzReader.from(bytes);
-    expect(bz.listPaths()).toContain('Meta/Prefab.json');
-    expect(bz.listPaths()).not.toContain('Meta/World.json');
+    expect(bz.listPaths()).toContain('prefab.json');
+    expect(bz.listPaths()).not.toContain('world.json');
     const utf8 = new TextDecoder();
-    const bundle = JSON.parse(utf8.decode(bz.readFile('Meta/Bundle.json')));
+    const bundle = JSON.parse(utf8.decode(bz.readFile('bundle.json')));
     expect(bundle.type).toBe('Prefab');
-    const prefab = JSON.parse(utf8.decode(bz.readFile('Meta/Prefab.json')));
+    const prefab = JSON.parse(utf8.decode(bz.readFile('prefab.json')));
     expect(prefab.bIsMicrochipPrefab).toBe(true);
     // main-grid bounds: shell (5,5,2 half) at [0,0,2] + sensor default
     // brick (5,5,6) at [20,0,6]
@@ -194,6 +194,41 @@ describe('World builder', () => {
     }
   );
 
+  test('rail links are wires between mount Front and Back ports', () => {
+    // three mounts closed into a loop: Front->Back, Back->Back, Front->Front
+    const RAIL = COMPONENTS.RailMount;
+    const w = new World();
+    const mounts = [0, 40, 80].map(x =>
+      w.addBrick({
+        asset: RAIL.BRICK,
+        position: [x, 0, 10],
+        components: [{ type: RAIL.NAME, data: { ForwardBranch: 1 } }],
+      })
+    );
+    const link = (a: number, from: string, b: number, to: string) =>
+      w.addWire(
+        { brick: mounts[a], component_type: RAIL.NAME, port: from },
+        { brick: mounts[b], component_type: RAIL.NAME, port: to }
+      );
+    link(0, RAIL.PORTS.Front, 1, RAIL.PORTS.Back);
+    link(1, RAIL.PORTS.Back, 2, RAIL.PORTS.Back);
+    link(2, RAIL.PORTS.Front, 0, RAIL.PORTS.Front);
+
+    const reader = WorldReader.from(w.toBrz());
+    const end = (brickIndex: number, port: string) => ({
+      brickIndex,
+      componentType: RAIL.NAME,
+      port,
+    });
+    expect(reader.wireChunk(1, { x: 0, y: 0, z: 0 }).local).toEqual([
+      { source: end(0, 'Front'), target: end(1, 'Back') },
+      { source: end(1, 'Back'), target: end(2, 'Back') },
+      { source: end(2, 'Front'), target: end(0, 'Front') },
+    ]);
+    const { components } = reader.componentChunk(1, { x: 0, y: 0, z: 0 });
+    expect(components.map(c => c.data.ForwardBranch)).toEqual([1, 1, 1]);
+  });
+
   test('addJoint links a joint brick to its attached grid entity', () => {
     const w = new World();
     w.addBrick({ position: [0, 0, 6] });
@@ -221,6 +256,39 @@ describe('World builder', () => {
     expect([...reader.entities()][0].persistentIndex).toBe(2);
   });
 
+  test('indestructible bricks, assembly ids and upper entity colors round-trip', () => {
+    const w = new World();
+    w.addBrick({ position: [0, 0, 6] });
+    w.addBrick({ position: [10, 0, 6], indestructible: true, assembly_id: 7 });
+    const white = { R: 255, G: 255, B: 255, A: 255 };
+    const upper = { R: 10, G: 20, B: 30, A: 200 };
+    const grid = w.addBrickGrid({
+      location: { X: 0, Y: 0, Z: 40 },
+      colors: [...Array(15).fill(white), upper],
+      assembly_id: 3,
+    });
+    w.addBrick({ position: [0, 0, 3] }, grid);
+
+    const reader = WorldReader.from(w.toBrz());
+    expect(
+      [...reader.bricks(1)].map(b => [b.indestructible, b.assembly_id])
+    ).toEqual([
+      [false, 0],
+      [true, 7],
+    ]);
+    // A chunk with neither stores both columns empty, as the game does.
+    const gridId = 2 + grid.entityOrder;
+    const [ref] = reader.brickChunkIndex(gridId);
+    const soa = reader.brickChunkSoa(gridId, ref.index);
+    expect(soa.AssemblyIds).toEqual([]);
+    expect(soa.IndestructibleFlags).toEqual({ Flags: [] });
+
+    const [entity] = [...reader.entities()];
+    expect(entity.assemblyId).toBe(3);
+    expect(entity.colors.Color7).toEqual(white);
+    expect(entity.upperColors?.Color7).toEqual(upper);
+  });
+
   test('prefab bounds turn each brick by its direction and rotation', () => {
     // a tile standing on its edge, facing Y+ (direction 2): local
     // [90, 175, 2] spans 175 along X, 2 along Y and 90 up
@@ -243,7 +311,7 @@ describe('World builder', () => {
     w.makePrefab();
     const bz = BrzReader.from(w.toBrz());
     const prefab = JSON.parse(
-      new TextDecoder().decode(bz.readFile('Meta/Prefab.json'))
+      new TextDecoder().decode(bz.readFile('prefab.json'))
     );
     expect(prefab.pivots.boundsPivot).toEqual({
       center: { x: 0, y: 159, z: 90 },
@@ -254,12 +322,20 @@ describe('World builder', () => {
   test('makePrefab snap rounds the X/Y bounds outward to the grid', () => {
     const w = new World();
     // a microbrick border 3 off the stud grid on both sides
-    w.addBrick({ asset: 'PB_DefaultMicroBrick', size: [1, 1, 1], position: [-2, 4, 1] });
-    w.addBrick({ asset: 'PB_DefaultMicroBrick', size: [1, 1, 1], position: [26, 14, 1] });
+    w.addBrick({
+      asset: 'PB_DefaultMicroBrick',
+      size: [1, 1, 1],
+      position: [-2, 4, 1],
+    });
+    w.addBrick({
+      asset: 'PB_DefaultMicroBrick',
+      size: [1, 1, 1],
+      position: [26, 14, 1],
+    });
     w.makePrefab({ snap: 10 });
     const bz = BrzReader.from(w.toBrz());
     const prefab = JSON.parse(
-      new TextDecoder().decode(bz.readFile('Meta/Prefab.json'))
+      new TextDecoder().decode(bz.readFile('prefab.json'))
     );
     // x -3..27 -> -10..30, y 3..15 -> 0..20; z stays exact (0..2)
     expect(prefab.pivots.boundsPivot).toEqual({
@@ -299,6 +375,62 @@ describe('World builder', () => {
     expect(() => w2.toBrz()).toThrow(/brick_index 5 out of range/);
   });
 
+  test('a wheel with no data collides on every channel', () => {
+    // Zero would be a wheel that collides with nothing; saves from before
+    // the field have no value for it.
+    const w = new World();
+    w.addEntity({ type: 'Entity_Wheel_Caster', frozen: true });
+    const [entity] = [...WorldReader.from(w.toBrz()).entities()];
+    expect(entity.className).toBe('BP_Entity_Wheel_Caster_C');
+    expect(entity.data.CollisionChannels).toBe(127);
+  });
+
+  test('wire labels land on the chunk of the labeled brick', () => {
+    const RER = COMPONENTS.Rerouter;
+    const w = new World();
+    const [a, b] = w.addBricks(
+      [0, 15].map(x => ({
+        asset: RER.BRICK,
+        position: [x, 0, 1] as [number, number, number],
+        components: [{ type: RER.NAME }],
+      }))
+    );
+    w.addWire(
+      { brick: a, component_type: RER.NAME, port: RER.PORTS.RER_Output },
+      { brick: b, component_type: RER.NAME, port: RER.PORTS.RER_Input }
+    );
+    w.addWireLabel(
+      { brick: a, component_type: RER.NAME, port: RER.PORTS.RER_Output },
+      'power',
+      [255, 0, 0]
+    );
+    // A labeled port that no wire uses is registered too.
+    w.addWireLabel(
+      { brick: b, component_type: RER.NAME, port: RER.PORTS.RER_Output },
+      'signal'
+    );
+    const reader = WorldReader.from(w.toBrz());
+    const gd = reader.globalData();
+    const [ref] = reader.brickChunkIndex();
+    const { soa } = reader.componentChunk(1, ref.index);
+    expect(soa.WirePortLabelBrickIndices).toEqual([0, 1]);
+    expect(soa.WirePortLabels).toEqual(['power', 'signal']);
+    expect(
+      soa.WirePortLabelComponentTypeIndices.map(
+        (i: number) => gd.ComponentTypeNames[i]
+      )
+    ).toEqual([RER.NAME, RER.NAME]);
+    expect(
+      soa.WirePortLabelPortIndices.map(
+        (i: number) => gd.ComponentWirePortNames[i]
+      )
+    ).toEqual(['RER_Output', 'RER_Output']);
+    expect(soa.WirePortLabelColors).toEqual([
+      { R: 255, G: 0, B: 0, A: 255 },
+      { R: 255, G: 255, B: 255, A: 255 },
+    ]);
+  });
+
   test('Brdb.save accepts a World instance', () => {
     const db = Brdb.init(new Database(':memory:'), 1000);
     const w = new World();
@@ -335,28 +467,31 @@ describe('embedded prefabs', () => {
     const entries = outer.toPendingFs({
       thumbnail: new Uint8Array([1, 2, 3]),
     });
-    expect(entries.map(([n]) => n)).toEqual(['Meta', 'World', 'Prefabs']);
+    // Root order: the metadata files, World, Prefabs.
+    expect(entries.map(([n]) => n)).toEqual([
+      'bundle.json',
+      'prefab.json',
+      'thumbnail.png',
+      'World',
+      'Prefabs',
+    ]);
 
-    const prefabs = entries[2][1] as any;
+    const prefabs = entries[4][1] as any;
     const uploads = prefabs.children[0];
     expect(uploads[0]).toBe('Uploads');
     const [fileName, fileNode] = uploads[1].children[0];
     expect(fileName).toBe(`${hash}.brz`);
     expect(fileNode.content).toEqual(innerBytes);
-
-    // Prefab Meta order: Bundle.json, Prefab.json, Thumbnail.png.
-    const meta = entries[0][1] as any;
-    expect(meta.children.map(([n]: any) => n)).toEqual([
-      'Bundle.json',
-      'Prefab.json',
-      'Thumbnail.png',
-    ]);
   });
 
   test('worlds without prefabs have no Prefabs folder', () => {
     const w = new World();
     w.addBrick({ position: [0, 0, 6] });
-    expect(w.toPendingFs().map(([n]) => n)).toEqual(['Meta', 'World']);
+    expect(w.toPendingFs().map(([n]) => n)).toEqual([
+      'bundle.json',
+      'world.json',
+      'World',
+    ]);
   });
 
   test.skipIf(!hasFixtures)(
@@ -387,7 +522,7 @@ describe('embedded prefabs', () => {
       );
       expect(components[0].data?.Prefab).toBe(oraclePath);
 
-      // Oracle meta: prefab bundle with Prefab.json, no World.json.
+      // Oracle meta: prefab bundle with prefab.json, no world.json.
       expect(oracle.bundle().type).toBe('Prefab');
       expect(oracle.prefabJson()).not.toBeNull();
 
@@ -400,38 +535,85 @@ describe('embedded prefabs', () => {
 });
 
 describe('bundle meta screenshots', () => {
-  test('screenshot option emits Meta/Screenshot.jpg in world and prefab bundles', () => {
+  test('screenshot option emits screenshot.jpg in world and prefab bundles', () => {
     const shot = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
     const thumb = new Uint8Array([1, 2, 3]);
     const w = new World();
     w.addBrick({ position: [0, 0, 6] });
 
-    // World bundle order matches the crate: Bundle, Screenshot, Thumbnail,
-    // World.json.
-    const worldMeta = w.toPendingFs({
-      screenshot: shot,
-      thumbnail: thumb,
-    })[0][1] as any;
-    expect(worldMeta.children.map(([n]: any) => n)).toEqual([
-      'Bundle.json',
-      'Screenshot.jpg',
-      'Thumbnail.png',
-      'World.json',
+    // World bundle order matches the crate: bundle, screenshot, thumbnail,
+    // world.json.
+    const names = (entries: [string, unknown][]) => entries.map(([n]) => n);
+    expect(
+      names(w.toPendingFs({ screenshot: shot, thumbnail: thumb }))
+    ).toEqual([
+      'bundle.json',
+      'screenshot.jpg',
+      'thumbnail.png',
+      'world.json',
+      'World',
     ]);
 
-    // Prefab bundle: the game reads a prefab's Screenshot.jpg for previews.
+    // Prefab bundle: the game reads a prefab's screenshot.jpg for previews.
     w.makePrefab();
-    const prefabMeta = w.toPendingFs({ screenshot: shot })[0][1] as any;
-    expect(prefabMeta.children.map(([n]: any) => n)).toEqual([
-      'Bundle.json',
-      'Prefab.json',
-      'Screenshot.jpg',
+    expect(names(w.toPendingFs({ screenshot: shot }))).toEqual([
+      'bundle.json',
+      'prefab.json',
+      'screenshot.jpg',
+      'World',
     ]);
 
     // Round-trip through a .brz archive via the reader accessor.
     const reader = WorldReader.from(w.toBrz({ screenshot: shot }));
     expect(reader.screenshot()).toEqual(shot);
-    // absent -> null (and no Meta/Screenshot.jpg entry at all)
+    // absent -> null (and no screenshot.jpg entry at all)
     expect(WorldReader.from(w.toBrz()).screenshot()).toBeNull();
+  });
+});
+
+describe('component asset defaults', () => {
+  const BOT_SPAWN = COMPONENTS.BotSpawn;
+  const botAI = (externalAssets?: { type: string; name: string }[]) => {
+    const w = new World();
+    w.addBrick({
+      asset: BOT_SPAWN.BRICK,
+      position: [0, 0, 2],
+      components: [{ type: BOT_SPAWN.NAME }],
+    });
+    w.addBrick({
+      asset: BOT_SPAWN.BRICK,
+      position: [20, 0, 2],
+      components: [{ type: BOT_SPAWN.NAME, data: { BotAI: null } }],
+    });
+    const reader = WorldReader.from(w.toBrz({ externalAssets }));
+    const assets = reader.externalAssets();
+    return {
+      assets,
+      botAI: reader
+        .componentChunk(1, { x: 0, y: 0, z: 0 })
+        .components.map(c => {
+          const index = (c.data as any).BotAI;
+          return index === null ? null : assets[index];
+        }),
+    };
+  };
+  const DEFAULT_AI = { type: 'BRBotAI', name: 'base:bot_ai/default' };
+
+  test('a new bot spawn gets the default AI; an explicit null stays null', () => {
+    const { assets, botAI: ai } = botAI();
+    expect(ai).toEqual([DEFAULT_AI, null]);
+    expect(assets).toEqual([DEFAULT_AI]);
+  });
+
+  test('the default AI joins after the caller asset table', () => {
+    const sound = {
+      type: 'BrickOneShotAudioDescriptor',
+      name: 'OBA_UI_Goal_Tune_Cue',
+    };
+    const { assets, botAI: ai } = botAI([sound]);
+    expect(ai).toEqual([DEFAULT_AI, null]);
+    expect(assets).toEqual([sound, DEFAULT_AI]);
+    // an asset already in the table is reused
+    expect(botAI([DEFAULT_AI]).assets).toEqual([DEFAULT_AI]);
   });
 });

@@ -3,6 +3,127 @@
 All notable changes to `brs-js` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 4.1.0 - 2026-12-19
+
+EA4 support. This is a breaking release: worlds, prefabs and mods are
+written in the EA4 layout, which EA3 can't read.
+
+### Breaking
+
+- Bundles are written in the EA4 layout: `bundle.json`, `world.json`,
+  `prefab.json`, `screenshot.jpg` and `thumbnail.png` at the root instead of
+  in `Meta/`, with `id` keys instead of `iD`. Both layouts are still read.
+- `BundleJson` follows the EA4 `bundle.json`: `id`, `modId`,
+  `galleryVersion`, an always-present `color` and typed `dependencies`
+  (`BundleDependency`); unknown keys are kept. `WorldReader.bundle()` returns
+  this form whichever layout it read. `BundleAuthor` has `id`.
+- `stepDetects(step, components, layout)`: the component schema may be null
+  and the bundle layout is required.
+- Component chunks are written with `ComponentTypeVersions` and
+  `FormatVersion`, as the current game writes them, and the embedded schemas
+  have the game's new `EBrickMaterial` order (`Glow`, `Lantern`, `Metal`,
+  `Hologram`) and `EBRTextMaterial::Lantern`, synced from brdb.
+- Brick, wire, and entity chunks are written with `FormatVersion` too
+  (`BRICK_CHUNK_FORMAT_VERSION`, `WIRE_CHUNK_FORMAT_VERSION`, and
+  `ENTITY_CHUNK_FORMAT_VERSION`, all 1), and the embedded schemas for them,
+  synced from brdb, declare it.
+
+### Added
+
+- Migration of saves from before EA4 (synced from brdb): `Meta/` and
+  `GameMode/` files move to their EA4 paths, `bundle.json` is rewritten,
+  item, pickup, projectile, and weapon resource references become content
+  IDs, the four basic octagonal bricks become the procedural
+  `PB_DefaultOcto` at their old size, enum values in component data are
+  matched by name, text display line heights are scaled by font and
+  typeface (`textLineHeight`), text displays are recorded at version 2, and
+  bot spawns get the default bot AI (`base:bot_ai/default`) as the game
+  gives them. In `migrations.json` the update is three steps run in order
+  (`ea4`, `versions`, and `botai`).
+- `toStep`, `migrateExternalAsset`, `migrateFilePath`, `componentVersion`,
+  `COMPONENT_CHUNK_FORMAT_VERSION`, and `ValueContext` (with
+  `currentAssets`, the migrated world's asset table); `migrateValue` takes
+  the component's struct, schema, and asset table. Steps can detect by
+  `componentSchemaHasEnumValue` and `anyOf` (`MigrationDetect`), and the
+  `assetDefaults` value conversion fills new asset fields.
+- The bot AI gates, the bot spawn's `BotAI` field, the audio emitters'
+  `StartTime`, `EndTime`, `FadeInTime` and `FadeOutTime`, and Cycle's
+  `bReset` in the component tables and schema (synced from brdb).
+- A new bot spawn written without a `BotAI` gets the default bot AI
+  (`base:bot_ai/default`), as the game gives one, instead of an empty one,
+  which turns its AI off; an explicit `null` stays null. The asset joins the
+  external asset table after the `externalAssets` option's rows.
+  `COMPONENT_ASSET_DEFAULTS` (synced from brdb's `STRUCT_ASSET_DEFAULTS`)
+  lists such asset defaults.
+
+- `Mod`: read and write Luau content packages (mods), with the same
+  operations as brdb's `Mod`; it packs the same `.brz` bytes. `parseContentId`,
+  `isValidModId` and `isSafeModPath`.
+- `WorldReader.bundleLayout()`, `BundleLayout`, `bundleLayoutPath`,
+  `parseBundleJson`, `serializeBundleJson`, `defaultBundleJson` and
+  `bundleDependency`.
+- A `.gitattributes` keeping LF line endings.
+
+- The player rule gates from the current game build (Add, Remove and Has
+  Player Rule, Get and Set Player Rule Property) and the Music Reference
+  gate in the component tables, catalog and schemas, mirroring `brdb`.
+- Wire port labels, which players put on rerouter outputs in game:
+  `World.addWireLabel`, written on the component chunk of the labeled
+  brick, with the `WirePortLabel*` columns in the component schemas.
+  Saves from before them read with no labels.
+- The Explode When Destroyed component, text display backgrounds and the
+  `Axial` text facing, from the current game build (synced from `brdb`).
+- `examples/packMod.mjs`: pack a mod folder into a `.brz` with
+  `Mod.fromFiles`, after `validate()`.
+- The Restricted View and Restricted Base Rotation rules' enums
+  (`EControlModePolicy`, `ECharacterBaseRotationOverride`) in the component and
+  entity schemas.
+- Indestructible bricks and assemblies (the game's brick groups) from the current game build, mirroring
+  `brdb`: bricks take `indestructible` and `assembly_id`, entities take
+  `assembly_id` and up to 16 `colors` (slots 8 to 15 are the new upper
+  colors). `WorldReader` returns them as `indestructible` and `assembly_id`
+  on bricks and `assemblyId` and `upperColors` on entities. Saves from
+  before these columns still read.
+- `ENTITY_TYPE_VERSION`, the per-type entity data version written into
+  `TypeVersions`.
+- The `pickups` migration step from `brdb`: `Component_ItemSpawn` became
+  `Component_Pickup_Item`, and item mesh color arrays are padded from 8 to
+  16 slots with white (the `itemMeshColors16` value rule).
+- Voxel terrain, mirroring `brdb`: `Terrain` reads and writes
+  `World/N/Terrain` byte-identical to the game, with `voxel`, `setVoxel`,
+  `extra` and `setExtra` and chunk and cube add and remove. Index versions 1
+  to 4 throw as too old; other unknown versions throw too.
+- `EnvironmentPreset` and `TerrainSettings` for `World/N/Environment.bp`,
+  printed in the game's own JSON layout.
+- `WorldReader.terrain()`, `environmentPreset()`, `terrainChunkIndex()`,
+  `terrainChunk()` and `removedFoliage()`; `World.terrain`,
+  `World.environmentPreset` and `World.useVoxelTerrain()`; `setPendingNode()`
+  to replace one path of a `toPending()` tree.
+- Examples `terrainRoundTrip.mjs` and `terrainBall.mjs`.
+- `WORLD_ENVIRONMENTS` (`PLATE`, `PEAKS`, `SPACE`, `STUDIO`, `VOXEL_TERRAIN`)
+  and the `WorldEnvironment` type, mirroring brdb's `WorldJson` constants.
+
+### Changed
+
+- Component data refreshed from the current game build, mirroring `brdb`:
+  rails, ball joints, interactive joints, `Draggable`, the wheel joints'
+  `FrictionMultiplier`, the pickups and the brick, component and entity exec
+  gates, with the matching schemas, catalog and brick size entries.
+
+### Fixed
+
+- `BrzReader.from` no longer trusts the sizes in a .brz header: a crafted
+  file could make it allocate up to 2 GB for the index or for each file.
+  The index is capped at 64 MiB and each file at 512 MiB, both settable
+  with a new `limits` argument (`BrzLimits`, also on `WorldReader.from`),
+  and index counts that can't fit in the index are refused.
+- Wheel entities have a new `CollisionChannels` field, a bit-flag enum the
+  game stores as a mask of its flags (other enums are stored as an index).
+  Bit-flag enums now read and write any combination of their flags: worlds
+  with wheels saved by the current game failed to read. A wheel written
+  without the field, as from an older save, collides on every channel like
+  a placed one, instead of none.
+
 ## 4.0.4 - 2026-10-27
 
 ### Added

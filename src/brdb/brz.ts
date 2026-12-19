@@ -144,6 +144,19 @@ export function writeBrzContainer(
   return out.toBytes();
 }
 
+/** Caps on what a .brz header can make the reader allocate. The sizes in a
+ * .brz are read before anything is checked, so a crafted file could otherwise
+ * ask for a 2 GB buffer per blob. */
+export interface BrzLimits {
+  /** Largest uncompressed index, in bytes (default 64 MiB). */
+  maxIndexBytes?: number;
+  /** Largest uncompressed file, in bytes (default 512 MiB). */
+  maxBlobBytes?: number;
+}
+
+const DEFAULT_MAX_INDEX_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_BLOB_BYTES = 512 * 1024 * 1024;
+
 interface BlobInfo {
   method: number;
   sizeUncompressed: number;
@@ -165,7 +178,8 @@ export class BrzReader implements WorldFs {
     readonly fileContentIds: number[],
     readonly fileNames: string[],
     private blobs: BlobInfo[],
-    private blobData: Uint8Array
+    private blobData: Uint8Array,
+    private maxBlobBytes: number
   ) {
     for (let i = 0; i < folderNames.length; i++)
       this.folderLut.set(`${folderParentIds[i]} ${folderNames[i]}`, i);
@@ -173,7 +187,9 @@ export class BrzReader implements WorldFs {
       this.fileLut.set(`${fileParentIds[i]} ${fileNames[i]}`, i);
   }
 
-  static from(data: Uint8Array): BrzReader {
+  static from(data: Uint8Array, limits: BrzLimits = {}): BrzReader {
+    const maxIndexBytes = limits.maxIndexBytes ?? DEFAULT_MAX_INDEX_BYTES;
+    const maxBlobBytes = limits.maxBlobBytes ?? DEFAULT_MAX_BLOB_BYTES;
     const r = new ByteReader(data);
     const magic = r.bytes(3);
     if (magic[0] !== 0x42 || magic[1] !== 0x52 || magic[2] !== 0x5a)
@@ -188,6 +204,10 @@ export class BrzReader implements WorldFs {
     const sizeCompressed = r.i32le();
     if (sizeUncompressed < 0 || sizeCompressed < 0)
       throw new Error('brdb: negative index size');
+    if (sizeUncompressed > maxIndexBytes)
+      throw new Error(
+        `brdb: index is ${sizeUncompressed} bytes, over the ${maxIndexBytes}-byte limit`
+      );
     const headerHash = r.bytes(32);
     let index: Uint8Array;
     if (method === 0) {
@@ -210,6 +230,9 @@ export class BrzReader implements WorldFs {
     const numBlobs = ir.i32le();
     if (numFolders < 0 || numFiles < 0 || numBlobs < 0)
       throw new Error('brdb: negative index count');
+    // each folder, file and blob takes at least this many index bytes
+    if (12 + numFolders * 6 + numFiles * 10 + numBlobs * 41 > index.length)
+      throw new Error('brdb: index counts exceed the index size');
     const readArray = <T>(n: number, fn: () => T): T[] =>
       Array.from({ length: n }, fn);
     const folderParentIds = readArray(numFolders, () => ir.i32le());
@@ -232,6 +255,8 @@ export class BrzReader implements WorldFs {
     for (let i = 0; i < numBlobs; i++) {
       if (sizesUncompressed[i] < 0 || sizesCompressed[i] < 0)
         throw new Error('brdb: negative blob size');
+      if (methods[i] !== 0 && methods[i] !== 1)
+        throw new Error(`brdb: invalid blob compression method ${methods[i]}`);
       const length =
         methods[i] === 0 ? sizesUncompressed[i] : sizesCompressed[i];
       blobs.push({
@@ -251,7 +276,8 @@ export class BrzReader implements WorldFs {
       fileContentIds,
       fileNames,
       blobs,
-      blobData
+      blobData,
+      maxBlobBytes
     );
   }
 
@@ -318,6 +344,10 @@ export class BrzReader implements WorldFs {
     } else {
       if (raw.length !== blob.sizeCompressed)
         throw new Error('brdb: blob compressed size mismatch');
+      if (blob.sizeUncompressed > this.maxBlobBytes)
+        throw new Error(
+          `brdb: file is ${blob.sizeUncompressed} bytes, over the ${this.maxBlobBytes}-byte limit`
+        );
       content = zstdDecompress(raw, new Uint8Array(blob.sizeUncompressed));
     }
     if (content.length !== blob.sizeUncompressed)

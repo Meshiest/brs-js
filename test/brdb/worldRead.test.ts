@@ -24,14 +24,17 @@ describe.skipIf(!hasFixtures)('WorldReader(brick_raw.brz)', () => {
     const reader = WorldReader.from(fixture('brick_raw.brz'));
     expect(reader.bundle()).toEqual({
       type: 'World',
-      iD: '00000000-0000-0000-0000-000000000000',
+      id: '00000000-0000-0000-0000-000000000000',
+      modId: '',
       name: '',
       version: '',
+      galleryVersion: 0,
       tags: [],
       authors: [],
       createdAt: '0001.01.01-00.00.00',
       updatedAt: '0001.01.01-00.00.00',
       description: 'Example World',
+      color: { r: 1, g: 1, b: 1, a: 1 },
       dependencies: [],
       gameVersion: 'CL0',
     });
@@ -52,6 +55,8 @@ describe.skipIf(!hasFixtures)('WorldReader(brick_raw.brz)', () => {
         material_intensity: 5,
         color: [255, 0, 0],
         owner_index: 0,
+        indestructible: false,
+        assembly_id: 0,
       },
     ]);
   });
@@ -167,6 +172,8 @@ describe.skipIf(!hasFixtures)('WorldReader(features_raw.brz)', () => {
         material_intensity: 5,
         color: [255, 0, 0],
         owner_index: 1,
+        indestructible: false,
+        assembly_id: 0,
       },
       {
         asset_name_index: 2,
@@ -180,6 +187,8 @@ describe.skipIf(!hasFixtures)('WorldReader(features_raw.brz)', () => {
         material_intensity: 7,
         color: [0, 255, 0],
         owner_index: 1,
+        indestructible: false,
+        assembly_id: 0,
       },
       {
         asset_name_index: 2,
@@ -193,6 +202,8 @@ describe.skipIf(!hasFixtures)('WorldReader(features_raw.brz)', () => {
         material_intensity: 5,
         color: [0, 0, 255],
         owner_index: 2,
+        indestructible: false,
+        assembly_id: 0,
       },
       {
         asset_name_index: 2,
@@ -206,6 +217,8 @@ describe.skipIf(!hasFixtures)('WorldReader(features_raw.brz)', () => {
         material_intensity: 5,
         color: [255, 255, 0],
         owner_index: 2,
+        indestructible: false,
+        assembly_id: 0,
       },
       {
         asset_name_index: 1,
@@ -219,6 +232,8 @@ describe.skipIf(!hasFixtures)('WorldReader(features_raw.brz)', () => {
         material_intensity: 5,
         color: [255, 255, 255],
         owner_index: 1,
+        indestructible: false,
+        assembly_id: 0,
       },
       {
         asset_name_index: 0,
@@ -232,6 +247,8 @@ describe.skipIf(!hasFixtures)('WorldReader(features_raw.brz)', () => {
         material_intensity: 3,
         color: [128, 64, 32],
         owner_index: 0,
+        indestructible: false,
+        assembly_id: 0,
       },
       {
         asset_name_index: 1,
@@ -251,6 +268,8 @@ describe.skipIf(!hasFixtures)('WorldReader(features_raw.brz)', () => {
         material_intensity: 5,
         color: [10, 20, 30],
         owner_index: 1,
+        indestructible: false,
+        assembly_id: 0,
       },
     ]);
   });

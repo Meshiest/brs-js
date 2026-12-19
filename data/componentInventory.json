@@ -1,6 +1,5 @@
 {
   "allBrickAssets": [
-    "B_1x1F_Octo",
     "B_1x1F_Round",
     "B_1x1F_Speaker",
     "B_1x1_Brick_Side",
@@ -31,7 +30,11 @@
     "B_1x1_Gate_Event_Gamemode_RoundEnd",
     "B_1x1_Gate_Event_Gamemode_RoundStart",
     "B_1x1_Gate_Event_Loaded",
+    "B_1x1_Gate_Event_WholeGridInteracted",
+    "B_1x1_Gate_Event_WholeGridTargeted",
     "B_1x1_Gate_Exec_AddComponent",
+    "B_1x1_Gate_Exec_AddPlayerRule",
+    "B_1x1_Gate_Exec_AddTeamRule",
     "B_1x1_Gate_Exec_ArrayVar_Append",
     "B_1x1_Gate_Exec_ArrayVar_Average",
     "B_1x1_Gate_Exec_ArrayVar_Clear",
@@ -56,6 +59,24 @@
     "B_1x1_Gate_Exec_ArrayVar_Sum",
     "B_1x1_Gate_Exec_ArrayVar_Swap",
     "B_1x1_Gate_Exec_Branch",
+    "B_1x1_Gate_Exec_Brick_Delete",
+    "B_1x1_Gate_Exec_Brick_GetAsset",
+    "B_1x1_Gate_Exec_Brick_GetAtLocalPosition",
+    "B_1x1_Gate_Exec_Brick_GetComponents",
+    "B_1x1_Gate_Exec_Brick_GetGrid",
+    "B_1x1_Gate_Exec_Brick_GetInBox",
+    "B_1x1_Gate_Exec_Brick_GetLocalPosition",
+    "B_1x1_Gate_Exec_Brick_GetLocation",
+    "B_1x1_Gate_Exec_Brick_GetLocationRotation",
+    "B_1x1_Gate_Exec_Brick_GetOrientation",
+    "B_1x1_Gate_Exec_Brick_GetOwner",
+    "B_1x1_Gate_Exec_Brick_GetRotation",
+    "B_1x1_Gate_Exec_Brick_GetSize",
+    "B_1x1_Gate_Exec_Brick_Place",
+    "B_1x1_Gate_Exec_Brick_SetLocalPosition",
+    "B_1x1_Gate_Exec_Brick_SetLocalPositionOrientation",
+    "B_1x1_Gate_Exec_Brick_SetOrientation",
+    "B_1x1_Gate_Exec_Brick_SetSize",
     "B_1x1_Gate_Exec_CallableBreak",
     "B_1x1_Gate_Exec_Character_AddInventoryBrick",
     "B_1x1_Gate_Exec_Character_AddInventoryEntity",
@@ -83,6 +104,7 @@
     "B_1x1_Gate_Exec_Character_SetTempPermission",
     "B_1x1_Gate_Exec_Character_SetWeaponChamberAmmo",
     "B_1x1_Gate_Exec_Character_ShowHint",
+    "B_1x1_Gate_Exec_Component_GetBrick",
     "B_1x1_Gate_Exec_Cycle",
     "B_1x1_Gate_Exec_Entity_AddLocationRotation",
     "B_1x1_Gate_Exec_Entity_AddVelocity",
@@ -91,6 +113,7 @@
     "B_1x1_Gate_Exec_Entity_DestroySpawnedPrefab",
     "B_1x1_Gate_Exec_Entity_GetAngularVelocity",
     "B_1x1_Gate_Exec_Entity_GetCustomProperty",
+    "B_1x1_Gate_Exec_Entity_GetDropContents",
     "B_1x1_Gate_Exec_Entity_GetLinearVelocity",
     "B_1x1_Gate_Exec_Entity_GetLocation",
     "B_1x1_Gate_Exec_Entity_GetLocationRotation",
@@ -143,6 +166,10 @@
     "B_1x1_Gate_Exec_GetEnvironmentProperty",
     "B_1x1_Gate_Exec_GetInputs",
     "B_1x1_Gate_Exec_GetOwnTransform",
+    "B_1x1_Gate_Exec_GetPlayerRuleProperty",
+    "B_1x1_Gate_Exec_GetTeamRuleProperty",
+    "B_1x1_Gate_Exec_HasPlayerRule",
+    "B_1x1_Gate_Exec_HasTeamRule",
     "B_1x1_Gate_Exec_MapVar_Clear",
     "B_1x1_Gate_Exec_MapVar_CopyFrom",
     "B_1x1_Gate_Exec_MapVar_Get",
@@ -174,9 +201,13 @@
     "B_1x1_Gate_Exec_PrintToConsole",
     "B_1x1_Gate_Exec_Random",
     "B_1x1_Gate_Exec_RemoveComponent",
+    "B_1x1_Gate_Exec_RemovePlayerRule",
+    "B_1x1_Gate_Exec_RemoveTeamRule",
     "B_1x1_Gate_Exec_SetBrickProperty",
     "B_1x1_Gate_Exec_SetComponentProperty",
     "B_1x1_Gate_Exec_SetEnvironmentProperty",
+    "B_1x1_Gate_Exec_SetPlayerRuleProperty",
+    "B_1x1_Gate_Exec_SetTeamRuleProperty",
     "B_1x1_Gate_Exec_SpawnExplosion",
     "B_1x1_Gate_Exec_SpawnExplosionAt",
     "B_1x1_Gate_Exec_Sweep",
@@ -333,6 +364,7 @@
     "B_1x1_Gate_ItemReference",
     "B_1x1_Gate_MicrochipInput",
     "B_1x1_Gate_MicrochipOutput",
+    "B_1x1_Gate_MusicReference",
     "B_1x1_Gate_OneShotAudioReference",
     "B_1x1_Gate_PickupReference",
     "B_1x1_Gate_ProjectileReference",
@@ -361,13 +393,11 @@
     "B_1x2f_Plate_Center",
     "B_1x2f_Plate_Center_Inv",
     "B_1x4_Brick_Side",
-    "B_1x_Octo",
     "B_1x_Octo_90Deg",
     "B_1x_Octo_90Deg_Inv",
     "B_1x_Octo_T",
     "B_1x_Octo_T_Inv",
     "B_2x1_Slipper",
-    "B_2x2F_Octo",
     "B_2x2F_Octo_Converter",
     "B_2x2F_Octo_Converter_Inv",
     "B_2x2F_Round",
@@ -383,7 +413,6 @@
     "B_2x2f_Plate_Center",
     "B_2x2f_Plate_Center_Inv",
     "B_2x4_Door_Frame",
-    "B_2x_Octo",
     "B_2x_Octo_90Deg",
     "B_2x_Octo_90Deg_Inv",
     "B_2x_Octo_Cone",
@@ -423,11 +452,39 @@
     "B_Hedge_1x4",
     "B_Inverted_Cone",
     "B_Jar",
+    "B_Joint_Ball",
+    "B_Joint_Ball_Micro",
+    "B_Joint_Ball_Motor",
+    "B_Joint_Ball_Motor_Micro",
+    "B_Joint_Ball_Rigid",
+    "B_Joint_Ball_Rigid_Micro",
+    "B_Joint_Ball_Servo",
+    "B_Joint_Ball_Servo_Micro",
     "B_Joint_Bearing",
+    "B_Joint_Bearing_Interactive",
+    "B_Joint_Bearing_Interactive_Micro",
     "B_Joint_Bearing_Micro",
     "B_Joint_Motor",
     "B_Joint_Motor_Micro",
+    "B_Joint_RailFollower",
+    "B_Joint_RailFollower_Inverted",
+    "B_Joint_RailFollower_Inverted_Micro",
+    "B_Joint_RailFollower_Micro",
+    "B_Joint_RailFollower_Motor",
+    "B_Joint_RailFollower_Motor_Inverted",
+    "B_Joint_RailFollower_Motor_Inverted_Micro",
+    "B_Joint_RailFollower_Motor_Micro",
+    "B_Joint_RailFollower_Rigid",
+    "B_Joint_RailFollower_Rigid_Inverted",
+    "B_Joint_RailFollower_Rigid_Inverted_Micro",
+    "B_Joint_RailFollower_Rigid_Micro",
+    "B_Joint_RailFollower_Servo",
+    "B_Joint_RailFollower_Servo_Inverted",
+    "B_Joint_RailFollower_Servo_Inverted_Micro",
+    "B_Joint_RailFollower_Servo_Micro",
     "B_Joint_RigidBearing",
+    "B_Joint_RigidBearing_Interactive",
+    "B_Joint_RigidBearing_Interactive_Micro",
     "B_Joint_RigidBearing_Micro",
     "B_Joint_Servo",
     "B_Joint_Servo_Micro",
@@ -448,6 +505,10 @@
     "B_Pumpkin",
     "B_Pumpkin_Carved",
     "B_Queen",
+    "B_RailMount",
+    "B_RailMount_Micro",
+    "B_RailMount_Powered",
+    "B_RailMount_Powered_Micro",
     "B_Rat",
     "B_Rook",
     "B_Rose",
@@ -489,6 +550,7 @@
     "PB_DefaultMicroWedgeInnerCorner",
     "PB_DefaultMicroWedgeOuterCorner",
     "PB_DefaultMicroWedgeTriangleCorner",
+    "PB_DefaultOcto",
     "PB_DefaultPole",
     "PB_DefaultRamp",
     "PB_DefaultRampCorner",
@@ -501,9 +563,14 @@
     "PB_DefaultRampInverted",
     "PB_DefaultSideWedge",
     "PB_DefaultSideWedgeTile",
+    "PB_DefaultSideWedgeTileInverted",
+    "PB_DefaultSmoothSideWedgeTile",
+    "PB_DefaultSmoothSideWedgeTileInverted",
     "PB_DefaultSmoothTile",
+    "PB_DefaultSmoothTileInverted",
     "PB_DefaultStudded",
     "PB_DefaultTile",
+    "PB_DefaultTileInverted",
     "PB_DefaultWedge",
     "PB_Frog",
     "PB_Gate_Event_Custom",
@@ -515,13 +582,17 @@
     "PB_Gate_FunctionCall",
     "PB_Gate_QueueSeconds",
     "PB_Gate_QueueTicks",
+    "PB_InteractiveSliderJoint",
+    "PB_MicroInteractiveSliderJoint",
     "PB_MicroMotorSliderJoint",
+    "PB_MicroRigidInteractiveSliderJoint",
     "PB_MicroRigidSliderJoint",
     "PB_MicroServoSliderJoint",
     "PB_MicroSliderJoint",
     "PB_MotorSliderJoint",
     "PB_PicketFence",
     "PB_Rat",
+    "PB_RigidInteractiveSliderJoint",
     "PB_RigidSliderJoint",
     "PB_RoundedCap",
     "PB_ServoSliderJoint",
@@ -563,6 +634,14 @@
       "bricks": [
         "B_1x1_Gate_AudioReference"
       ],
+      "inputs": [],
+      "outputs": [
+        "Value"
+      ]
+    },
+    {
+      "class": "BrickComponentType_BotAIReference",
+      "bricks": [],
       "inputs": [],
       "outputs": [
         "Value"
@@ -676,6 +755,23 @@
       ],
       "outputs": [
         "Value"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Draggable",
+      "bricks": [],
+      "inputs": [
+        "DragAxis",
+        "PromptCustomLabel",
+        "bAllowNearbyInteraction",
+        "bHiddenInteraction"
+      ],
+      "outputs": [
+        "HoldingCharacter",
+        "Movement",
+        "MovementX",
+        "MovementY",
+        "bHeld"
       ]
     },
     {
@@ -878,7 +974,9 @@
     },
     {
       "class": "BrickComponentType_Event_WholeGridInteracted",
-      "bricks": [],
+      "bricks": [
+        "B_1x1_Gate_Event_WholeGridInteracted"
+      ],
       "inputs": [],
       "outputs": [
         "Character",
@@ -887,7 +985,9 @@
     },
     {
       "class": "BrickComponentType_Event_WholeGridTargeted",
-      "bricks": [],
+      "bricks": [
+        "B_1x1_Gate_Event_WholeGridTargeted"
+      ],
       "inputs": [],
       "outputs": [
         "CharacterThatJustHit",
@@ -908,6 +1008,32 @@
       ],
       "outputs": [
         "Component",
+        "ExecOut"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_AddPlayerRule",
+      "bricks": [
+        "B_1x1_Gate_Exec_AddPlayerRule"
+      ],
+      "inputs": [
+        "Character",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_AddTeamRule",
+      "bricks": [
+        "B_1x1_Gate_Exec_AddTeamRule"
+      ],
+      "inputs": [
+        "Exec",
+        "Team"
+      ],
+      "outputs": [
         "ExecOut"
       ]
     },
@@ -1286,6 +1412,312 @@
       ]
     },
     {
+      "class": "BrickComponentType_Exec_Brick_Delete",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_Delete"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Failed"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetAsset",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetAsset"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "BrickAsset",
+        "ExecOut"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetAtLocalPosition",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetAtLocalPosition"
+      ],
+      "inputs": [
+        "Exec",
+        "Grid",
+        "Position",
+        "Position.X",
+        "Position.Y",
+        "Position.Z"
+      ],
+      "outputs": [
+        "Brick",
+        "ExecOut"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetComponents",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetComponents"
+      ],
+      "inputs": [
+        "ArrayVarRef",
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetGrid",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetGrid"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Grid",
+        "OuterGrid"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetInBox",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetInBox"
+      ],
+      "inputs": [
+        "ArrayVarRef",
+        "Exec",
+        "Grid",
+        "Max",
+        "Max.X",
+        "Max.Y",
+        "Max.Z",
+        "Min",
+        "Min.X",
+        "Min.Y",
+        "Min.Z"
+      ],
+      "outputs": [
+        "Count",
+        "ExecOut",
+        "Failed",
+        "bTruncated"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetLocalPosition",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetLocalPosition"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Position"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetLocation",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetLocation"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Location"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetLocationRotation",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetLocationRotation"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Location",
+        "Rotation"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetOrientation",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetOrientation"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Orientation"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetOwner",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetOwner"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Owner",
+        "OwnerName"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetRotation",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetRotation"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Rotation"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_GetSize",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_GetSize"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Extent",
+        "Size"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_Place",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_Place"
+      ],
+      "inputs": [
+        "BrickAsset",
+        "Color",
+        "Color.A",
+        "Color.B",
+        "Color.G",
+        "Color.R",
+        "Exec",
+        "Grid",
+        "Material",
+        "Orientation",
+        "Position",
+        "Position.X",
+        "Position.Y",
+        "Position.Z",
+        "Size",
+        "Size.X",
+        "Size.Y",
+        "Size.Z"
+      ],
+      "outputs": [
+        "Brick",
+        "ExecOut",
+        "Failed"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_SetLocalPosition",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_SetLocalPosition"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec",
+        "Position",
+        "Position.X",
+        "Position.Y",
+        "Position.Z"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Failed"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_SetLocalPositionOrientation",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_SetLocalPositionOrientation"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec",
+        "Orientation",
+        "Position",
+        "Position.X",
+        "Position.Y",
+        "Position.Z"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Failed"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_SetOrientation",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_SetOrientation"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec",
+        "Orientation"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Failed"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Brick_SetSize",
+      "bricks": [
+        "B_1x1_Gate_Exec_Brick_SetSize"
+      ],
+      "inputs": [
+        "Brick",
+        "Exec",
+        "Position",
+        "Position.X",
+        "Position.Y",
+        "Position.Z",
+        "Size",
+        "Size.X",
+        "Size.Y",
+        "Size.Z"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Failed"
+      ]
+    },
+    {
       "class": "BrickComponentType_Exec_CallableBreak",
       "bricks": [
         "B_1x1_Gate_Exec_CallableBreak"
@@ -1305,6 +1737,7 @@
       "inputs": [
         "BrickAsset",
         "Character",
+        "Count",
         "Exec",
         "ProceduralSize",
         "ProceduralSize.X",
@@ -1322,6 +1755,7 @@
       ],
       "inputs": [
         "Character",
+        "Count",
         "EntityType",
         "Exec"
       ],
@@ -1558,6 +1992,18 @@
       ]
     },
     {
+      "class": "BrickComponentType_Exec_Character_SetBotAI",
+      "bricks": [],
+      "inputs": [
+        "BotAI",
+        "Character",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut"
+      ]
+    },
+    {
       "class": "BrickComponentType_Exec_Character_SetDamage",
       "bricks": [
         "B_1x1_Gate_Exec_Character_SetDamage"
@@ -1579,6 +2025,7 @@
       "inputs": [
         "BrickAsset",
         "Character",
+        "Count",
         "Exec",
         "ProceduralSize",
         "ProceduralSize.X",
@@ -1597,6 +2044,7 @@
       ],
       "inputs": [
         "Character",
+        "Count",
         "EntityType",
         "Exec",
         "Slot"
@@ -1707,9 +2155,25 @@
       ],
       "inputs": [
         "Character",
+        "Exec",
+        "HintText",
+        "HintTitle"
+      ],
+      "outputs": [
+        "ExecOut"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Component_GetBrick",
+      "bricks": [
+        "B_1x1_Gate_Exec_Component_GetBrick"
+      ],
+      "inputs": [
+        "Component",
         "Exec"
       ],
       "outputs": [
+        "Brick",
         "ExecOut"
       ]
     },
@@ -1721,7 +2185,8 @@
       "inputs": [
         "Count",
         "Exec",
-        "ExecDown"
+        "ExecDown",
+        "bReset"
       ],
       "outputs": [
         "ExecOut",
@@ -1839,6 +2304,25 @@
         "ExecOut",
         "Value",
         "bFound"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_Entity_GetDropContents",
+      "bricks": [
+        "B_1x1_Gate_Exec_Entity_GetDropContents"
+      ],
+      "inputs": [
+        "Entity",
+        "Exec"
+      ],
+      "outputs": [
+        "Count",
+        "Dropper",
+        "ExecOut",
+        "Kind",
+        "Name",
+        "bInfinite",
+        "bIsDrop"
       ]
     },
     {
@@ -2608,6 +3092,62 @@
       ]
     },
     {
+      "class": "BrickComponentType_Exec_GetPlayerRuleProperty",
+      "bricks": [
+        "B_1x1_Gate_Exec_GetPlayerRuleProperty"
+      ],
+      "inputs": [
+        "Character",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Value"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_GetTeamRuleProperty",
+      "bricks": [
+        "B_1x1_Gate_Exec_GetTeamRuleProperty"
+      ],
+      "inputs": [
+        "Exec",
+        "Team"
+      ],
+      "outputs": [
+        "ExecOut",
+        "Value"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_HasPlayerRule",
+      "bricks": [
+        "B_1x1_Gate_Exec_HasPlayerRule"
+      ],
+      "inputs": [
+        "Character",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut",
+        "bHasRule"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_HasTeamRule",
+      "bricks": [
+        "B_1x1_Gate_Exec_HasTeamRule"
+      ],
+      "inputs": [
+        "Exec",
+        "Team"
+      ],
+      "outputs": [
+        "ExecOut",
+        "bHasRule"
+      ]
+    },
+    {
       "class": "BrickComponentType_Exec_MapVar_Clear",
       "bricks": [
         "B_1x1_Gate_Exec_MapVar_Clear"
@@ -2903,7 +3443,8 @@
       ],
       "inputs": [
         "Exec",
-        "PlayerState"
+        "PlayerState",
+        "RoleName"
       ],
       "outputs": [
         "ExecOut",
@@ -3124,6 +3665,32 @@
       ]
     },
     {
+      "class": "BrickComponentType_Exec_RemovePlayerRule",
+      "bricks": [
+        "B_1x1_Gate_Exec_RemovePlayerRule"
+      ],
+      "inputs": [
+        "Character",
+        "Exec"
+      ],
+      "outputs": [
+        "ExecOut"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_RemoveTeamRule",
+      "bricks": [
+        "B_1x1_Gate_Exec_RemoveTeamRule"
+      ],
+      "inputs": [
+        "Exec",
+        "Team"
+      ],
+      "outputs": [
+        "ExecOut"
+      ]
+    },
+    {
       "class": "BrickComponentType_Exec_SendCustomEvent",
       "bricks": [
         "PB_Gate_Exec_SendCustomEvent"
@@ -3207,6 +3774,34 @@
       ]
     },
     {
+      "class": "BrickComponentType_Exec_SetPlayerRuleProperty",
+      "bricks": [
+        "B_1x1_Gate_Exec_SetPlayerRuleProperty"
+      ],
+      "inputs": [
+        "Character",
+        "Exec",
+        "Value"
+      ],
+      "outputs": [
+        "ExecOut"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Exec_SetTeamRuleProperty",
+      "bricks": [
+        "B_1x1_Gate_Exec_SetTeamRuleProperty"
+      ],
+      "inputs": [
+        "Exec",
+        "Team",
+        "Value"
+      ],
+      "outputs": [
+        "ExecOut"
+      ]
+    },
+    {
       "class": "BrickComponentType_Exec_SpawnExplosion",
       "bricks": [
         "B_1x1_Gate_Exec_SpawnExplosion"
@@ -3268,6 +3863,7 @@
         "Origin.Z",
         "Radius",
         "bDetectBricks",
+        "bDetectDrops",
         "bDetectMap",
         "bDetectPhysics",
         "bDetectPlayers1",
@@ -3411,6 +4007,23 @@
       "outputs": [
         "ExecOut"
       ]
+    },
+    {
+      "class": "BrickComponentType_ExplodeWhenDestroyed",
+      "bricks": [],
+      "inputs": [
+        "DamageMultiplier",
+        "Delay",
+        "Instigator",
+        "ProjectileType",
+        "ScaleMultiplier",
+        "SpawnOffset",
+        "SpawnOffset.X",
+        "SpawnOffset.Y",
+        "SpawnOffset.Z",
+        "bEnabled"
+      ],
+      "outputs": []
     },
     {
       "class": "BrickComponentType_ExplosionSpawner",
@@ -5377,6 +5990,229 @@
       ]
     },
     {
+      "class": "BrickComponentType_Internal_Joint_Ball",
+      "bricks": [
+        "B_Joint_Ball",
+        "B_Joint_Ball_Micro"
+      ],
+      "inputs": [
+        "Connect",
+        "Damping",
+        "Disconnect",
+        "LimitAngle",
+        "bAnglesArePercentages",
+        "bLimitAngle"
+      ],
+      "outputs": [
+        "CurrentAngle"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_Joint_Ball_Motor",
+      "bricks": [
+        "B_Joint_Ball_Motor",
+        "B_Joint_Ball_Motor_Micro"
+      ],
+      "inputs": [
+        "Connect",
+        "Damping",
+        "Disconnect",
+        "LimitAngle",
+        "Power",
+        "Speed",
+        "SwingSpeedX",
+        "SwingSpeedY",
+        "bAnglesArePercentages",
+        "bEnabled",
+        "bLimitAngle"
+      ],
+      "outputs": [
+        "CurrentAngle"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_Joint_Ball_Rigid",
+      "bricks": [
+        "B_Joint_Ball_Rigid",
+        "B_Joint_Ball_Rigid_Micro"
+      ],
+      "inputs": [
+        "Connect",
+        "Disconnect",
+        "InterpMode",
+        "SmoothTime",
+        "TargetRotation",
+        "TargetRotation.Pitch",
+        "TargetRotation.Roll",
+        "TargetRotation.Yaw",
+        "TopSpeed"
+      ],
+      "outputs": [
+        "bStopped",
+        "bWelded"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_Joint_Ball_Servo",
+      "bricks": [
+        "B_Joint_Ball_Servo",
+        "B_Joint_Ball_Servo_Micro"
+      ],
+      "inputs": [
+        "ActiveDamping",
+        "Connect",
+        "Damping",
+        "Disconnect",
+        "ForceLimit",
+        "LimitAngle",
+        "Power",
+        "TargetRotation",
+        "TargetRotation.Pitch",
+        "TargetRotation.Roll",
+        "TargetRotation.Yaw",
+        "bAnglesArePercentages",
+        "bEnabled",
+        "bLimitAngle"
+      ],
+      "outputs": [
+        "CurrentAngle",
+        "bStopped"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_Joint_InteractiveBearing",
+      "bricks": [
+        "B_Joint_Bearing_Interactive",
+        "B_Joint_Bearing_Interactive_Micro"
+      ],
+      "inputs": [
+        "AutoCloseTime",
+        "ClickDamping",
+        "ClickDirection",
+        "ClickSpeed",
+        "CloseSound",
+        "Connect",
+        "Damping",
+        "Disconnect",
+        "DragAxis",
+        "LimitAngle",
+        "LockedSound",
+        "OpenSound",
+        "Power",
+        "ProximityTolerance",
+        "Sensitivity",
+        "bAnglesArePercentages",
+        "bAutoClose",
+        "bEnabled",
+        "bLimitAngle",
+        "bStickOpen",
+        "bStickShut"
+      ],
+      "outputs": [
+        "CurrentAngle",
+        "HoldingCharacter",
+        "Link",
+        "bHeld",
+        "bToggled"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_Joint_InteractiveSlider",
+      "bricks": [
+        "PB_InteractiveSliderJoint",
+        "PB_MicroInteractiveSliderJoint"
+      ],
+      "inputs": [
+        "AutoCloseTime",
+        "ClickDamping",
+        "ClickSpeed",
+        "CloseSound",
+        "Connect",
+        "Damping",
+        "Disconnect",
+        "DragAxis",
+        "LockedSound",
+        "OpenSound",
+        "Power",
+        "ProximityTolerance",
+        "Sensitivity",
+        "bAutoClose",
+        "bEnabled",
+        "bPositionsArePercentages",
+        "bStickOpen",
+        "bStickShut"
+      ],
+      "outputs": [
+        "CurrentPosition",
+        "HoldingCharacter",
+        "Link",
+        "bHeld",
+        "bToggled"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_Joint_RigidInteractiveBearing",
+      "bricks": [
+        "B_Joint_RigidBearing_Interactive",
+        "B_Joint_RigidBearing_Interactive_Micro"
+      ],
+      "inputs": [
+        "AutoCloseTime",
+        "ClickDirection",
+        "CloseSound",
+        "Connect",
+        "Disconnect",
+        "InterpMode",
+        "LockedSound",
+        "OpenAngle",
+        "OpenSound",
+        "ProximityTolerance",
+        "SmoothTime",
+        "TargetAngle",
+        "TopSpeed",
+        "bAnglesArePercentages",
+        "bAutoClose",
+        "bEnabled"
+      ],
+      "outputs": [
+        "CurrentAngle",
+        "Link",
+        "bStopped",
+        "bToggled",
+        "bWelded"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_Joint_RigidInteractiveSlider",
+      "bricks": [
+        "PB_MicroRigidInteractiveSliderJoint",
+        "PB_RigidInteractiveSliderJoint"
+      ],
+      "inputs": [
+        "AutoCloseTime",
+        "CloseSound",
+        "Connect",
+        "Disconnect",
+        "InterpMode",
+        "LockedSound",
+        "OpenSound",
+        "ProximityTolerance",
+        "SmoothTime",
+        "TargetPosition",
+        "TopSpeed",
+        "bAutoClose",
+        "bEnabled",
+        "bPositionsArePercentages"
+      ],
+      "outputs": [
+        "CurrentPosition",
+        "Link",
+        "bStopped",
+        "bToggled",
+        "bWelded"
+      ]
+    },
+    {
       "class": "BrickComponentType_Internal_MicrochipInput",
       "bricks": [
         "B_1x1_Gate_MicrochipInput"
@@ -5430,6 +6266,153 @@
         "Projectile",
         "Weapon",
         "WeaponName"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_RailFollower",
+      "bricks": [
+        "B_Joint_RailFollower",
+        "B_Joint_RailFollower_Inverted",
+        "B_Joint_RailFollower_Inverted_Micro",
+        "B_Joint_RailFollower_Micro"
+      ],
+      "inputs": [
+        "BranchOverride",
+        "Connect",
+        "Damping",
+        "Disconnect",
+        "ResetPosition",
+        "RotationDamping",
+        "bAttached",
+        "bFreeRotation"
+      ],
+      "outputs": [
+        "CurrentPosition"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_RailFollower_Motor",
+      "bricks": [
+        "B_Joint_RailFollower_Motor",
+        "B_Joint_RailFollower_Motor_Inverted",
+        "B_Joint_RailFollower_Motor_Inverted_Micro",
+        "B_Joint_RailFollower_Motor_Micro"
+      ],
+      "inputs": [
+        "BranchOverride",
+        "Connect",
+        "Control_DriveAndSteer",
+        "Damping",
+        "Disconnect",
+        "Power",
+        "ResetPosition",
+        "RotationDamping",
+        "Speed",
+        "bAttached",
+        "bCanDecreaseSpeed",
+        "bCanIncreaseSpeed",
+        "bEnabled",
+        "bFreeRotation"
+      ],
+      "outputs": [
+        "CurrentPosition"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_RailFollower_Rigid",
+      "bricks": [
+        "B_Joint_RailFollower_Rigid",
+        "B_Joint_RailFollower_Rigid_Inverted",
+        "B_Joint_RailFollower_Rigid_Inverted_Micro",
+        "B_Joint_RailFollower_Rigid_Micro"
+      ],
+      "inputs": [
+        "BranchOverride",
+        "Connect",
+        "Damping",
+        "Disconnect",
+        "ResetPosition",
+        "RotationDamping",
+        "Speed",
+        "bAttached",
+        "bEnabled",
+        "bFreeRotation"
+      ],
+      "outputs": [
+        "CurrentPosition"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_RailFollower_Servo",
+      "bricks": [
+        "B_Joint_RailFollower_Servo",
+        "B_Joint_RailFollower_Servo_Inverted",
+        "B_Joint_RailFollower_Servo_Inverted_Micro",
+        "B_Joint_RailFollower_Servo_Micro"
+      ],
+      "inputs": [
+        "BranchOverride",
+        "Connect",
+        "Damping",
+        "Disconnect",
+        "Exponent",
+        "Power",
+        "ResetPosition",
+        "RotationDamping",
+        "TargetPosition",
+        "TopSpeed",
+        "bAttached",
+        "bEnabled",
+        "bFreeRotation"
+      ],
+      "outputs": [
+        "CurrentPosition",
+        "bStopped"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_RailMount",
+      "bricks": [
+        "B_RailMount",
+        "B_RailMount_Micro"
+      ],
+      "inputs": [
+        "Back",
+        "BackwardBranch",
+        "DetectionRange",
+        "ForwardBranch",
+        "Front"
+      ],
+      "outputs": [
+        "Back",
+        "Front",
+        "NearbyEntity",
+        "bTrainNearby"
+      ]
+    },
+    {
+      "class": "BrickComponentType_Internal_RailMount_Powered",
+      "bricks": [
+        "B_RailMount_Powered",
+        "B_RailMount_Powered_Micro"
+      ],
+      "inputs": [
+        "Back",
+        "BackwardBranch",
+        "DetectionRange",
+        "ForwardBranch",
+        "Front",
+        "Power",
+        "Speed",
+        "bCanDecreaseSpeed",
+        "bCanIncreaseSpeed",
+        "bEnabled"
+      ],
+      "outputs": [
+        "Back",
+        "Front",
+        "NearbyEntity",
+        "bTrainNearby"
       ]
     },
     {
@@ -5498,6 +6481,16 @@
       "inputs": [],
       "outputs": [
         "MapVarRef"
+      ]
+    },
+    {
+      "class": "BrickComponentType_MusicReference",
+      "bricks": [
+        "B_1x1_Gate_MusicReference"
+      ],
+      "inputs": [],
+      "outputs": [
+        "Value"
       ]
     },
     {
@@ -5700,12 +6693,16 @@
       ],
       "inputs": [
         "AudioDescriptor",
+        "EndTime",
+        "FadeInTime",
+        "FadeOutTime",
         "FocusAzimuth",
         "InnerRadius",
         "MaxDistance",
         "NonFocusAzimuth",
         "NonFocusVolumeAttenuation",
         "PitchMultiplier",
+        "StartTime",
         "VolumeMultiplier",
         "bEnabled",
         "bSpatialization"
@@ -5722,7 +6719,9 @@
         "Agression",
         "AttackDamageMultiplier",
         "AttackMovementAmount",
+        "BotAI",
         "BotName",
+        "BotScale",
         "BotWeapon",
         "CorpseTimeout",
         "GunSkill",
@@ -5747,6 +6746,9 @@
         "bCanTargetBots",
         "bCanTargetPlayers",
         "bDeleteBot",
+        "bInteractable",
+        "bNearbyInteractable",
+        "bShowNametag",
         "bSpawnEnable",
         "bTeamCollision",
         "bTeamCollision1",
@@ -5757,6 +6759,8 @@
       "outputs": [
         "DistanceToTarget",
         "FocusCharacter",
+        "InteractingCharacter",
+        "OnInteracted",
         "SpawnedCharacter"
       ]
     },
@@ -6049,6 +7053,7 @@
         "Disconnect",
         "DrivePower",
         "DriveSpeed",
+        "FrictionMultiplier",
         "JointDistance",
         "Steer",
         "SteerLimitDegree",
@@ -6453,6 +7458,7 @@
         "SteerPowerMultiplier",
         "TankSteerSpeedMultiplier",
         "ThrustMultiplier",
+        "VerticalLiftMultiplier",
         "WaterDriveForce",
         "WaterSteeringForce",
         "WheelFrictionMultiplier",
@@ -6462,6 +7468,7 @@
         "bAutodiscoverThrusters",
         "bAutodiscoverWheels",
         "bDisableInWorldControlDiagnostics",
+        "bDisableOldWheelSetupWarnings",
         "bEnableAerodynamicRateDamping",
         "bEnableAirBraking",
         "bEnableGlideTrim",
@@ -6477,10 +7484,74 @@
       ]
     },
     {
-      "class": "Component_ItemSpawn",
+      "class": "Component_OneShotAudioEmitter",
+      "bricks": [
+        "B_1x1_SoundEmitter"
+      ],
+      "inputs": [
+        "AudioDescriptor",
+        "EndTime",
+        "FadeInTime",
+        "FadeOutTime",
+        "InnerRadius",
+        "MaxDistance",
+        "PitchMultiplier",
+        "Play",
+        "RepeatCount",
+        "RepeatTime",
+        "RepeatVariance",
+        "StartTime",
+        "Stop",
+        "VolumeMultiplier",
+        "bEnableRepeat",
+        "bSpatialization"
+      ],
+      "outputs": []
+    },
+    {
+      "class": "Component_Pickup_Brick",
+      "bricks": [],
+      "inputs": [
+        "BrickAsset",
+        "Count",
+        "OffsetDistance",
+        "ProceduralSize",
+        "ProceduralSize.X",
+        "ProceduralSize.Y",
+        "ProceduralSize.Z",
+        "RespawnTime",
+        "Stacking",
+        "bIgnoreOverflow",
+        "bInfinite",
+        "bSpawnEnabled"
+      ],
+      "outputs": [
+        "bShowPickupEnabled"
+      ]
+    },
+    {
+      "class": "Component_Pickup_Entity",
+      "bricks": [],
+      "inputs": [
+        "Count",
+        "EntityType",
+        "OffsetDistance",
+        "RespawnTime",
+        "Stacking",
+        "bIgnoreOverflow",
+        "bInfinite",
+        "bSpawnEnabled"
+      ],
+      "outputs": [
+        "bShowPickupEnabled"
+      ]
+    },
+    {
+      "class": "Component_Pickup_Item",
       "bricks": [],
       "inputs": [
         "DamageMultiplier",
+        "ItemCount",
         "ItemNameOverride",
         "PickupAnimationAxis",
         "PickupAnimationPhase",
@@ -6499,7 +7570,9 @@
         "PickupSpinSpeed",
         "ProjectileOverride",
         "ProjectileScaleMultiplier",
+        "Stacking",
         "WeaponSpeedMultiplier",
+        "bIgnoreOverflow",
         "bOverridePickupColors",
         "bPickupAnimationAxisLocal",
         "bPickupAnimationEnabled",
@@ -6513,25 +7586,20 @@
       ]
     },
     {
-      "class": "Component_OneShotAudioEmitter",
-      "bricks": [
-        "B_1x1_SoundEmitter"
-      ],
+      "class": "Component_Pickup_Prefab",
+      "bricks": [],
       "inputs": [
-        "AudioDescriptor",
-        "InnerRadius",
-        "MaxDistance",
-        "PitchMultiplier",
-        "Play",
-        "RepeatCount",
-        "RepeatTime",
-        "RepeatVariance",
-        "Stop",
-        "VolumeMultiplier",
-        "bEnableRepeat",
-        "bSpatialization"
+        "Count",
+        "OffsetDistance",
+        "RespawnTime",
+        "Stacking",
+        "bIgnoreOverflow",
+        "bInfinite",
+        "bSpawnEnabled"
       ],
-      "outputs": []
+      "outputs": [
+        "bShowPickupEnabled"
+      ]
     },
     {
       "class": "Component_PointLight",
@@ -6650,6 +7718,15 @@
         "Anchor",
         "Anchor.X",
         "Anchor.Y",
+        "BackgroundColor",
+        "BackgroundColor.A",
+        "BackgroundColor.B",
+        "BackgroundColor.G",
+        "BackgroundColor.R",
+        "BackgroundCornerRadius",
+        "BackgroundPadding",
+        "BackgroundPadding.X",
+        "BackgroundPadding.Y",
         "Billboard",
         "Color",
         "Color.A",
@@ -6687,9 +7764,11 @@
         "VisibleTo",
         "WidthScale",
         "bAlignToWedge",
+        "bBackground",
         "bEnabled",
         "bFlipShading",
         "bForeground",
+        "bOverrideBackgroundColor",
         "bOverrideColor",
         "bOverrideOutlineColor",
         "bSharpCorners",
