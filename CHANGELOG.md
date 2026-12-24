@@ -3,6 +3,15 @@
 All notable changes to `brs-js` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 4.1.1 - 2026-12-23
+
+### Fixed
+
+- `Brdb.writePending` and `Brdb.save` give `World/0/SchemaIndex.mps` a new row
+  on every write, as the game does. The game reads each schema as of the date
+  of that row, so a world whose component layout had changed was still read
+  with the old schema and failed to load.
+
 ## 4.1.0 - 2026-12-19
 
 EA4 support. This is a breaking release: worlds, prefabs and mods are

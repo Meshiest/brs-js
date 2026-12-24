@@ -477,7 +477,8 @@ export class Brdb implements WorldFs {
   /** Merge a COMPLETE pending tree against the current tree in one
    * transaction: identical files are noops, changed files are soft-deleted
    * and reinserted, and existing entries absent from the pending tree are
-   * soft-deleted recursively. */
+   * soft-deleted recursively. Only SchemaIndex.mps gets a new row on every
+   * write (see refreshSchemaIndex). */
   writePending(
     description: string,
     pending: PendingEntry[],
@@ -490,6 +491,7 @@ export class Brdb implements WorldFs {
     try {
       this.createRevision(description, createdAt);
       this.mergeFolder(null, pending, createdAt, compress);
+      this.refreshSchemaIndex(createdAt);
       this.db.exec('COMMIT');
     } catch (err) {
       // Some SQLite error classes (SQLITE_FULL, SQLITE_IOERR, SQLITE_NOMEM)
@@ -502,6 +504,26 @@ export class Brdb implements WorldFs {
         // transaction already rolled back by SQLite
       }
       throw err;
+    }
+  }
+
+  /** Give SchemaIndex.mps a row dated to this revision even when its content
+   * is unchanged. The game reads each schema as of the date of that row, so
+   * with an older one it would decode new chunks with old schemas. */
+  private refreshSchemaIndex(createdAt: number): void {
+    const rows = this.db
+      .prepare(
+        "SELECT file_id, parent_id, content_id FROM files WHERE name = 'SchemaIndex.mps' AND deleted_at IS NULL AND content_id IS NOT NULL AND created_at < ?;"
+      )
+      .all(createdAt) as any[];
+    for (const r of rows) {
+      this.deleteFile(Number(r.file_id), createdAt);
+      this.insertFile(
+        'SchemaIndex.mps',
+        r.parent_id === null ? null : Number(r.parent_id),
+        Number(r.content_id),
+        createdAt
+      );
     }
   }
 

@@ -169,6 +169,35 @@ describe('Brdb.writePending', () => {
     expect(count(db, 'revisions')).toBe(3);
   });
 
+  test('SchemaIndex.mps gets a row of its own in every revision', () => {
+    const world = (schema: string): any => [
+      [
+        'World',
+        folder([
+          [
+            '0',
+            folder([
+              ['SchemaIndex.mps', file(enc('index'))],
+              ['ChunkIndex.mps', file(enc('chunks'))],
+              ['ComponentsShared.schema', file(enc(schema))],
+            ]),
+          ],
+        ]),
+      ],
+    ];
+    const db = mem(1000);
+    db.writePending('first', world('v1'), { createdAt: 1100 });
+    db.writePending('second', world('v2'), { createdAt: 1200 });
+    const index = db.findFileByPath('World/0/SchemaIndex.mps')!;
+    const old = db.findFileByPathAtRevision('World/0/SchemaIndex.mps', 1150)!;
+    expect(index.createdAt).toBe(1200);
+    expect(old.createdAt).toBe(1100);
+    expect(index.contentId).toBe(old.contentId);
+    expect(db.findFileByPath('World/0/ChunkIndex.mps')!.createdAt).toBe(1100);
+    // two schemas, two index rows, one chunk index
+    expect(count(db, 'files')).toBe(5);
+  });
+
   test('a changed file is soft-deleted and reinserted', () => {
     const db = mem(1000);
     db.writePending('first', tree('v1'), { createdAt: 1100 });
