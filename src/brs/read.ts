@@ -8,7 +8,7 @@ import readBrsV4 from './read.v4';
 import readBrsV8 from './read.v8';
 import readBrsV9 from './read.v9';
 import { BRSBytes, ReadOptions, ReadSaveObject } from './types';
-import { read } from './utils';
+import { read, readBudget } from './utils';
 
 // Reads in a byte array to build a brs object
 export default function readBrs(
@@ -34,6 +34,7 @@ export default function readBrs(
 
   const brsData = rawBytes as BRSBytes;
   brsData.brsOffset = 3;
+  brsData.brsBudget = readBudget(options.limits);
 
   // Determine if the file version supported
   const version = read.u16(brsData);

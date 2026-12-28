@@ -299,14 +299,50 @@ describe.skipIf(!hasFixtures)('WorldReader(entities_raw.brz)', () => {
       bReceivesDecals: true,
       EntityTag: '',
     });
-    // the sub-grid's brick coordinates are stored offset by half a chunk
-    expect([...reader.bricks(2)].map(b => b.position)).toEqual([
-      [-1024, -1024, -1021],
-    ]);
+    // sub-grid positions are relative to the grid's entity
+    expect([...reader.bricks(2)].map(b => b.position)).toEqual([[0, 0, 3]]);
     expect([...reader.bricks(1)].map(b => b.position)).toEqual([
       [0, 0, 6],
       [20, 0, 6],
     ]);
+  });
+});
+
+describe('sub-grid positions', () => {
+  // on both sides of the origin and of the chunk borders, which are half a
+  // chunk further out in a sub-grid
+  const positions: [number, number, number][] = [
+    [0, 0, 6],
+    [-30, 0, 2],
+    [5, -5, 2000],
+    [-1025, 1023, -1024],
+    [1024, -2048, 2047],
+    [-5000, 7000, 12345],
+  ];
+  const sorted = (reader: WorldReader, gridId: number) =>
+    [...reader.bricks(gridId)].map(b => b.position.join()).sort();
+  const expected = positions.map(p => p.join()).sort();
+
+  test('reading and adding the bricks again keeps every position', () => {
+    let previous: WorldReader | null = null;
+    for (let pass = 0; pass < 3; pass++) {
+      const world = new World();
+      const chip = world.addMicrochip({ position: [0, 0, 2] });
+      const grid = world.addBrickGrid({ location: { X: 1, Y: 2, Z: 3 } });
+      const read = (id: number, skip = 0) =>
+        previous
+          ? [...previous.bricks(id)].slice(skip).map(b => b.position)
+          : positions;
+      for (const position of read(1, 1)) world.addBrick({ position });
+      for (const position of read(2)) world.addBrick({ position }, chip.grid);
+      for (const position of read(3)) world.addBrick({ position }, grid);
+      const reader = WorldReader.from(world.toBrz());
+      expect(reader.gridIds()).toEqual([1, 2, 3]);
+      expect(sorted(reader, 1)).toEqual([...expected, '0,0,2'].sort());
+      expect(sorted(reader, 2)).toEqual(expected);
+      expect(sorted(reader, 3)).toEqual(expected);
+      previous = reader;
+    }
   });
 });
 

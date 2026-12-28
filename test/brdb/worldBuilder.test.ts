@@ -82,10 +82,10 @@ describe('World builder', () => {
     expect(soa.MicrochipBrickIndices).toEqual([0]);
     expect(soa.MicrochipBrickGridReferences).toEqual([2]);
 
-    // chip contents are shifted to the chunk center on disk
+    // chip contents read back at the positions they were added at
     expect([...reader.bricks(2)].map(b => b.position)).toEqual([
-      [-1024, -1024, -1022],
-      [-1004, -1024, -1022],
+      [0, 0, 2],
+      [20, 0, 2],
     ]);
 
     // both wires land in the inner grid; the sensor wire is remote (grid 1)
@@ -571,6 +571,21 @@ describe('bundle meta screenshots', () => {
   });
 });
 
+test('an asset index that the world does not have throws', () => {
+  const text = (Font: number | null) => {
+    const w = new World();
+    w.addBrick({
+      position: [0, 0, 6],
+      components: [{ type: 'Component_TextDisplay', data: { Font } }],
+    });
+    return () =>
+      w.toBrz({ externalAssets: [{ type: 'BrickadiaFont', name: 'Mono' }] });
+  };
+  expect(text(0)).not.toThrow();
+  expect(text(null)).not.toThrow();
+  expect(text(1)).toThrow(/asset 1 is not in the world's externalAssets/);
+});
+
 describe('component asset defaults', () => {
   const BOT_SPAWN = COMPONENTS.BotSpawn;
   const botAI = (externalAssets?: { type: string; name: string }[]) => {
@@ -616,4 +631,85 @@ describe('component asset defaults', () => {
     // an asset already in the table is reused
     expect(botAI([DEFAULT_AI]).assets).toEqual([DEFAULT_AI]);
   });
+});
+
+test('entities are written in one run per type, and references follow', () => {
+  const w = new World();
+  const slider = w.addBrick({ position: [0, 0, 6] });
+  const first = w.addBrickGrid({ location: { X: 1, Y: 0, Z: 0 } });
+  w.addBrick({ position: [1, 0, 6] }, first);
+  w.addEntity({ type: 'Entity_Wheel_Caster', location: { X: 2, Y: 0, Z: 0 } });
+  const second = w.addBrickGrid({
+    location: { X: 3, Y: 0, Z: 0 },
+    frozen: true,
+  });
+  w.addBrick({ position: [3, 0, 6] }, second);
+  w.addEntity({ type: 'Entity_Wheel_Caster', location: { X: 4, Y: 0, Z: 0 } });
+  w.addJoint(slider, second);
+
+  const reader = WorldReader.from(w.toBrz());
+  const at = { x: 0, y: 0, z: 0 };
+  const { soa } = reader.entityChunkSoa(at);
+  expect(soa.TypeCounters).toEqual([
+    { TypeIndex: 0, NumEntities: 2 },
+    { TypeIndex: 1, NumEntities: 2 },
+  ]);
+  expect(soa.TypeVersions).toHaveLength(2);
+  const entities = [...reader.entities()];
+  // the persistent index is still the order they were added in
+  expect(
+    entities.map(e => [e.persistentIndex, e.location.X, e.frozen])
+  ).toEqual([
+    [2, 1, false],
+    [4, 3, true],
+    [3, 2, false],
+    [5, 4, false],
+  ]);
+  // each grid holds the brick that was put in it, and the joint its grid
+  expect(reader.gridIds()).toEqual([1, 2, 4]);
+  for (const id of [2, 4]) {
+    const entity = entities.find(e => e.persistentIndex === id)!;
+    expect([...reader.bricks(id)][0].position[0]).toBe(entity.location.X);
+  }
+  expect(reader.componentChunk(1, at).soa.JointEntityReferences).toEqual([4]);
+});
+
+test('a wire counts for the owner of its target brick', () => {
+  const w = new World();
+  const [alice, bob] = ['Alice', 'Bob'].map((name, i) =>
+    w.addOwner({ name, id: `00000000-0000-0000-0000-00000000000${i + 1}` })
+  );
+  const type = 'BrickComponentType_Expr_LogicalNOT';
+  const brick = (x: number, owner_index: number, grid?: any) => ({
+    component_type: type,
+    brick: w.addBrick(
+      { position: [x, 0, 6], owner_index, components: [{ type }] },
+      grid
+    ),
+  });
+  const [a, b, c] = [brick(0, alice), brick(20, bob), brick(40, 0)];
+  const far = brick(4096, bob);
+  const inner = brick(0, alice, w.addBrickGrid({ owner_index: bob }));
+  const wires = [
+    [a, b],
+    [b, a],
+    [b, c],
+    [a, far],
+    [inner, b],
+    [b, inner],
+    [far, inner],
+  ];
+  for (const [from, to] of wires)
+    w.addWire({ ...from, port: 'bOutput' }, { ...to, port: 'bInput' });
+
+  const reader = WorldReader.from(w.toBrz());
+  const owners = reader
+    .schema('World/0/Owners.schema')
+    .decode(
+      reader.fs.readFile('World/0/Owners.mps'),
+      'BRSavedOwnerTableSoA'
+    ) as any;
+  expect(owners.UserNames.slice(1)).toEqual(['Alice', 'Bob']);
+  expect(owners.WireCounts).toEqual([1, 3, 3]);
+  expect(owners.BrickCounts).toEqual([1, 2, 2]);
 });

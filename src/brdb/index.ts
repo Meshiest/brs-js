@@ -144,6 +144,7 @@ export type { GateVariant, ProceduralGate } from './gateVariants';
 export {
   migrateBrickAsset,
   migrateComponentType,
+  migrateWirePort,
   migrateExternalAsset,
   migrateFilePath,
   migrateValue,
@@ -154,7 +155,13 @@ export {
   toLatest,
   toStep,
 } from './migrate';
-export type { BrickMigration, MigrationStep, ValueContext } from './migrate';
+export type {
+  BrickMigration,
+  MigrateOptions,
+  MigrationLoss,
+  MigrationStep,
+  ValueContext,
+} from './migrate';
 export {
   BRICK_CHUNK_FORMAT_VERSION,
   COMPONENT_CHUNK_FORMAT_VERSION,

@@ -500,7 +500,7 @@ export class WritePlanner {
         return mpStr(w, value as string);
       case OP_ASSET:
         // asset reference: index into external_asset_references; null = -1
-        return value === null ? mpInt(w, -1) : mpUint(w, value as number);
+        return this.schema.writeAsset(w, value);
       case OP_VARIANT_OBJECT:
         return mpInt(
           w,

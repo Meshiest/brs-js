@@ -144,18 +144,21 @@ export function writeBrzContainer(
   return out.toBytes();
 }
 
-/** Caps on what a .brz header can make the reader allocate. The sizes in a
- * .brz are read before anything is checked, so a crafted file could otherwise
+/** Caps on what a .brz or .brdb can make the reader allocate. The sizes in a
+ * file are read before anything is checked, so a crafted one could otherwise
  * ask for a 2 GB buffer per blob. */
 export interface BrzLimits {
   /** Largest uncompressed index, in bytes (default 64 MiB). */
   maxIndexBytes?: number;
   /** Largest uncompressed file, in bytes (default 512 MiB). */
   maxBlobBytes?: number;
+  /** Most values one file may decode to (default 134,217,728, about 9
+   * million bricks in a single chunk). */
+  maxValues?: number;
 }
 
 const DEFAULT_MAX_INDEX_BYTES = 64 * 1024 * 1024;
-const DEFAULT_MAX_BLOB_BYTES = 512 * 1024 * 1024;
+export const DEFAULT_MAX_BLOB_BYTES = 512 * 1024 * 1024;
 
 interface BlobInfo {
   method: number;
@@ -166,7 +169,23 @@ interface BlobInfo {
   end: number;
 }
 
+/** The names of the entries in each folder, in id order. */
+function namesByParent(
+  parentIds: readonly number[],
+  names: readonly string[]
+): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  names.forEach((name, i) => {
+    const list = out.get(parentIds[i]);
+    if (list) list.push(name);
+    else out.set(parentIds[i], [name]);
+  });
+  return out;
+}
+
 export class BrzReader implements WorldFs {
+  private foldersIn?: Map<number, string[]>;
+  private filesIn?: Map<number, string[]>;
   private folderLut = new Map<string, number>();
   private fileLut = new Map<string, number>();
   private pathCache: string[] | null = null;
@@ -305,23 +324,17 @@ export class BrzReader implements WorldFs {
   /** Names of the subfolders of a folder path ('' = root), in id order.
    * A missing path yields []. */
   childFolders(path: string): string[] {
+    this.foldersIn ??= namesByParent(this.folderParentIds, this.folderNames);
     const parent = this.folderIdOf(path);
-    if (parent === null) return [];
-    const out: string[] = [];
-    for (let i = 0; i < this.folderNames.length; i++)
-      if (this.folderParentIds[i] === parent) out.push(this.folderNames[i]);
-    return out;
+    return parent === null ? [] : [...(this.foldersIn.get(parent) ?? [])];
   }
 
   /** Names of the files directly inside a folder path ('' = root), in id
    * order. A missing path yields []. */
   childFiles(path: string): string[] {
+    this.filesIn ??= namesByParent(this.fileParentIds, this.fileNames);
     const parent = this.folderIdOf(path);
-    if (parent === null) return [];
-    const out: string[] = [];
-    for (let i = 0; i < this.fileNames.length; i++)
-      if (this.fileParentIds[i] === parent) out.push(this.fileNames[i]);
-    return out;
+    return parent === null ? [] : [...(this.filesIn.get(parent) ?? [])];
   }
 
   blobMethod(contentId: number): number {

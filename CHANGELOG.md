@@ -3,6 +3,35 @@
 All notable changes to `brs-js` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 4.2.0 - 2026-12-28
+
+### Changed
+
+- Bricks on sub-grids read at their real positions, which were 1024 units off
+  on each axis. Remove any correction of your own.
+- Data that doesn't fit throws instead of being changed or made up: `.brs` files
+  that end early, `.brs` inventory slots that aren't empty, and asset indexes
+  past the end of `externalAssets`.
+
+### Added
+
+- `limits` for `read`, `WorldReader`, and `Brdb`, `BrzLimits.maxValues`,
+  `migrateWirePort`, and the `onLoss` option of `openLatest` and `toLatest`.
+
+### Fixed
+
+- Migration handles worlds saved both before and after an update, the first
+  builds and their gates, and data from mods. It also renames wire ports and
+  converts colors and changed field types as the game does.
+- Saving: saves with an earlier or equal date no longer break the world, and the
+  owner table counts wires.
+- Reading: small crafted files can't exhaust memory or hang, worlds left by an
+  interrupted save can be read, and worlds with thousands of grids open faster.
+- `.brs` files: version 1 bricks, brick owners, non-ASCII text, long
+  descriptions, bools on wires, and saves with one brick or component are read
+  and written correctly.
+- The type declarations have no errors with `skipLibCheck` off.
+
 ## 4.1.1 - 2026-12-23
 
 ### Fixed

@@ -43,6 +43,8 @@ export interface ChunkCoord {
 
 export interface BrickChunkRef {
   index: ChunkCoord;
+  /** how far the chunk is moved from `index` times its size: 0 in the main
+   * grid, half a chunk in sub-grids. bricks() already includes it. */
   offset: ChunkCoord;
   size: number;
   numBricks: number;
@@ -129,12 +131,20 @@ export interface BrzWorldBrick {
 /** Convert one linear-light color channel (0-255) to sRGB. Saves whose
  * colors are stored linear (bColorsAreLinear true, or the field missing
  * entirely on older saves) need this on read; new saves store sRGB already
- * and skip the conversion. Values at or below 0x0F scale into a 15-wide
- * range instead of 255, matching the low-value storage convention used
- * throughout the color format. */
+ * and skip the conversion. */
 export function linearToSrgb(v: number): number {
-  const scale = v <= 0x0f ? 15 : 255;
-  return Math.trunc(Math.pow(v / 255, 1 / 2.2) * scale);
+  const c = v / 255;
+  return Math.round(
+    255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)
+  );
+}
+
+/** An sRGB color channel (0-255) as linear light, 0 to 1. */
+export function srgbToLinear(v: number): number {
+  const c = v / 255;
+  return Math.fround(
+    c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+  );
 }
 
 /** Convert one brick color's R/G/B from linear to sRGB, leaving A (material
@@ -161,13 +171,22 @@ function entityColorsToSrgb(
   return out;
 }
 
+/** The data class of an entity type in very old worlds, which don't name it:
+ * the known one, or the name the game gives such a class (for an entity the
+ * game no longer has). */
+export const legacyEntityClass = (type: string): string =>
+  ENTITY_TYPE_STRUCTS.get(type) ?? `BP_${type}_C`;
+
 /** Expand one decoded brick chunk SoA into bricks. Positions are relative to
  * the owning grid's origin (world origin for the main grid). */
 function decodeChunkBricks(
   soa: any,
-  chunk: ChunkCoord,
+  chunk: BrickChunkRef,
   basicCount: number
 ): BrzWorldBrick[] {
+  const originX = chunk.index.x * CHUNK_SIZE + CHUNK_HALF + chunk.offset.x;
+  const originY = chunk.index.y * CHUNK_SIZE + CHUNK_HALF + chunk.offset.y;
+  const originZ = chunk.index.z * CHUNK_SIZE + CHUNK_HALF + chunk.offset.z;
   // Expand the run-length size table: slot s belongs to the counter
   // covering it; BrickSizes[s] is its size. Bound the expansion by the real
   // payload (a hostile/corrupt chunk could otherwise claim billions of
@@ -210,11 +229,7 @@ function decodeChunkBricks(
     bricks.push({
       asset_name_index,
       size,
-      position: [
-        chunk.x * CHUNK_SIZE + CHUNK_HALF + rel.X,
-        chunk.y * CHUNK_SIZE + CHUNK_HALF + rel.Y,
-        chunk.z * CHUNK_SIZE + CHUNK_HALF + rel.Z,
-      ],
+      position: [originX + rel.X, originY + rel.Y, originZ + rel.Z],
       direction: (orientation >> 2) & 0x7,
       rotation: orientation & 0x3,
       collision: {
@@ -222,7 +237,10 @@ function decodeChunkBricks(
         weapon: bit(soa.CollisionFlags_Weapon, i),
         interaction: bit(soa.CollisionFlags_Interaction, i),
         tool: true, // not stored in brdb
-        physics: bit(soa.CollisionFlags_Physics, i),
+        // the game turns it on for bricks saved before there was a flag
+        physics: soa.CollisionFlags_Physics
+          ? bit(soa.CollisionFlags_Physics, i)
+          : true,
       },
       visibility: bit(soa.VisibilityFlags, i),
       material_index: soa.MaterialIndices[i],
@@ -239,20 +257,24 @@ function decodeChunkBricks(
 }
 
 /** Reads a .brz or .brdb world lazily through a WorldFs. Schema blobs and
- * decoded metadata (GlobalData, Owners, Bundle/World JSON) are cached for
- * the lifetime of the reader; chunk payloads are always decoded fresh. For
- * a .brz this is safe by construction (the archive never changes), but a
- * reader built over a live Brdb (Brdb.worldReader()) must not be reused
- * across a write to that database: construct a new reader afterward so
- * cached metadata cannot mix with newly written chunk data. */
+ * decoded metadata (GlobalData, Owners, Bundle/World JSON, and the list of
+ * gridIds) are cached for the lifetime of the reader; chunk payloads are
+ * always decoded fresh. For a .brz this is safe by construction (the archive
+ * never changes), but a reader built over a live Brdb (Brdb.worldReader())
+ * must not be reused across a write to that database: construct a new reader
+ * afterward so cached metadata cannot mix with newly written chunk data. */
 export class WorldReader {
   private schemas = new Map<string, BrdbSchema>();
   private values = new Map<string, unknown>();
 
-  constructor(readonly fs: WorldFs, readonly worldId: number = 0) {}
+  constructor(
+    readonly fs: WorldFs,
+    readonly worldId: number = 0,
+    readonly limits: BrzLimits = {}
+  ) {}
 
   static from(data: Uint8Array, limits?: BrzLimits): WorldReader {
-    return new WorldReader(BrzReader.from(data, limits));
+    return new WorldReader(BrzReader.from(data, limits), 0, limits);
   }
 
   private path(rel: string): string {
@@ -268,17 +290,22 @@ export class WorldReader {
     return this.schemaAt(path, found.createdAt);
   }
 
-  /** Schema as it existed at `revision` (a created_at timestamp). Schemas
+  /** @internal Schema as it existed at `revision` (a created_at timestamp). Schemas
    * evolve over a world's history; data files must decode with the schema
    * revision that was live when they were written. */
-  private schemaAt(path: string, revision: number): BrdbSchema {
+  schemaAt(path: string, revision: number): BrdbSchema {
     const key = `${path}@${revision}`;
     let schema = this.schemas.get(key);
     if (!schema) {
       const found = this.fs.findFileByPathAtRevision(path, revision);
       if (!found)
         throw new Error(`brdb: file not found: ${path} at ${revision}`);
-      schema = BrdbSchema.fromBinary(this.fs.readBlob(found.contentId));
+      // most revisions of a world share one
+      const content = `${path}#${found.contentId}`;
+      schema =
+        this.schemas.get(content) ??
+        BrdbSchema.fromBinary(this.fs.readBlob(found.contentId));
+      this.schemas.set(content, schema);
       this.schemas.set(key, schema);
     }
     return schema;
@@ -289,7 +316,8 @@ export class WorldReader {
     if (!found) throw new Error(`brdb: file not found: ${mpsPath}`);
     return this.schemaAt(schemaPath, found.createdAt).decode(
       this.fs.readBlob(found.contentId),
-      struct
+      struct,
+      this.limits.maxValues
     );
   }
 
@@ -426,7 +454,7 @@ export class WorldReader {
 
   /** Open an embedded prefab as its own WorldReader. */
   prefabReader(path: string): WorldReader {
-    return WorldReader.from(this.readPrefab(path));
+    return WorldReader.from(this.readPrefab(path), this.limits);
   }
 
   globalData(): any {
@@ -490,12 +518,42 @@ export class WorldReader {
     return out;
   }
 
-  /** Grid ids under Bricks/Grids: 1 = the main grid, ≥2 = entity sub-grids. */
+  /** Grid ids under Bricks/Grids: 1 = the main grid, ≥2 = entity sub-grids.
+   * Grids of removed entities, whose chunk index can stay behind without its
+   * chunks, are left out. */
   gridIds(): number[] {
-    return this.fs
-      .childFolders(this.path('Bricks/Grids'))
-      .map(Number)
-      .sort((a, b) => a - b);
+    const ids = this.cached('gridIds', () => {
+      const grids = this.path('Bricks/Grids');
+      // A big world has thousands of grids: list their files at once if the
+      // container can, rather than looking each of them up.
+      const files = this.fs.filesBefore?.(grids, Infinity);
+      const withChunks = new Set<string>();
+      const withIndex = new Set<string>();
+      for (const { path } of files ?? []) {
+        const [grid, name, chunk] = path.slice(grids.length + 1).split('/');
+        if (name === 'ChunkIndex.mps') withIndex.add(grid);
+        else if (name === 'Chunks' && chunk) withChunks.add(grid);
+      }
+      const hasChunks = (name: string) =>
+        files
+          ? withChunks.has(name)
+          : this.fs.childFiles(`${grids}/${name}/Chunks`).length > 0;
+      const hasIndex = (name: string) =>
+        files
+          ? withIndex.has(name)
+          : this.fs.findFileByPath(`${grids}/${name}/ChunkIndex.mps`) !== null;
+      return this.fs
+        .childFolders(grids)
+        .filter(
+          name =>
+            Number(name) === MAIN_GRID ||
+            hasChunks(name) ||
+            (hasIndex(name) && this.brickChunkIndex(Number(name)).length === 0)
+        )
+        .map(Number)
+        .sort((a, b) => a - b);
+    });
+    return [...ids];
   }
 
   brickChunkIndex(gridId: number = MAIN_GRID): BrickChunkRef[] {
@@ -506,14 +564,16 @@ export class WorldReader {
     );
     // ChunkOffsets/ChunkSizes were added to the format later; older worlds
     // decode without them (the archive's own schema simply omits the
-    // keys), so default to a half-chunk offset and the standard chunk size.
+    // keys), so default to what the game writes: no offset in the main grid,
+    // half a chunk in sub-grids, and the standard chunk size.
+    const half = gridId === MAIN_GRID ? 0 : CHUNK_HALF;
     return soa.Chunk3DIndices.map((c: any, i: number) => {
       const off = soa.ChunkOffsets?.[i];
       return {
         index: { x: c.X, y: c.Y, z: c.Z },
         offset: off
           ? { x: off.X, y: off.Y, z: off.Z }
-          : { x: CHUNK_HALF, y: CHUNK_HALF, z: CHUNK_HALF },
+          : { x: half, y: half, z: half },
         size: soa.ChunkSizes?.[i] ?? CHUNK_SIZE,
         numBricks: soa.NumBricks[i],
         numComponents: soa.NumComponents[i],
@@ -542,7 +602,7 @@ export class WorldReader {
     for (const ref of this.brickChunkIndex(gridId)) {
       yield* decodeChunkBricks(
         this.brickChunkSoa(gridId, ref.index),
-        ref.index,
+        ref,
         basicCount
       );
     }
@@ -581,8 +641,34 @@ export class WorldReader {
       this.path('Bricks/ComponentsShared.schema'),
       found.createdAt
     );
+    return this.decodeComponentChunk(schema, bytes);
+  }
+
+  /** @internal Decode the content of a component chunk. */
+  decodeComponentChunk(
+    schema: BrdbSchema,
+    bytes: Uint8Array
+  ): { soa: any; components: ComponentInstance[] } {
+    try {
+      return this.decodeComponents(schema, bytes, true);
+    } catch (err) {
+      if (schema.isLatest()) throw err;
+      try {
+        return this.decodeComponents(schema, bytes, false);
+      } catch {
+        throw err;
+      }
+    }
+  }
+
+  private decodeComponents(
+    schema: BrdbSchema,
+    bytes: Uint8Array,
+    wireObjectIndex: boolean
+  ): { soa: any; components: ComponentInstance[] } {
     const globalData = this.globalData();
-    const r = new ByteReader(bytes);
+    const r = new ByteReader(bytes, 0, this.limits.maxValues);
+    r.wireObjectIndex = wireObjectIndex;
     const soa: any = schema.readValue(r, 'BRSavedComponentChunkSoA');
     // A hostile/corrupt chunk could claim billions of instances from a
     // single counter with no backing data; validate the total against the
@@ -637,17 +723,22 @@ export class WorldReader {
     return { soa, components };
   }
 
-  /** Decode a wire chunk. Wires live in the TARGET's grid+chunk; local
-   * rows are same-grid-same-chunk sources, remote rows carry the source
-   * grid + chunk. Component/port names resolve through GlobalData. */
-  wireChunk(gridId: number, chunk: ChunkCoord): WireChunk {
-    const soa: any = this.decode(
+  /** @internal Decode one wire chunk as it is stored. */
+  wireChunkSoa(gridId: number, chunk: ChunkCoord): any {
+    return this.decode(
       this.path(
         `Bricks/Grids/${gridId}/Wires/${chunk.x}_${chunk.y}_${chunk.z}.mps`
       ),
       this.path('Bricks/WiresShared.schema'),
       'BRSavedWireChunkSoA'
     );
+  }
+
+  /** Decode a wire chunk. Wires live in the TARGET's grid+chunk; local
+   * rows are same-grid-same-chunk sources, remote rows carry the source
+   * grid + chunk. Component/port names resolve through GlobalData. */
+  wireChunk(gridId: number, chunk: ChunkCoord): WireChunk {
+    const soa = this.wireChunkSoa(gridId, chunk);
     const globalData = this.globalData();
     const endpoint = (row: any): WireEndpoint => ({
       brickIndex: row.BrickIndexInChunk,
@@ -675,9 +766,13 @@ export class WorldReader {
     };
   }
 
-  /** Decode one entity chunk: the SoA plus each entity's trailing data
-   * struct (gated on EntityDataClassNames: absent or "None" = no struct). */
-  entityChunk(chunk: ChunkCoord): EntityRecord[] {
+  /** @internal Decode one entity chunk as it is stored: the SoA plus each entity's
+   * trailing data struct (gated on EntityDataClassNames: absent or "None" =
+   * no struct). entityChunk() turns this into one record per entity. */
+  entityChunkSoa(chunk: ChunkCoord): {
+    soa: any;
+    entities: Pick<EntityRecord, 'typeName' | 'className' | 'data'>[];
+  } {
     const mpsPath = this.path(
       `Entities/Chunks/${chunk.x}_${chunk.y}_${chunk.z}.mps`
     );
@@ -688,8 +783,19 @@ export class WorldReader {
       this.path('Entities/ChunksShared.schema'),
       found.createdAt
     );
+    return this.decodeEntityChunk(schema, bytes);
+  }
+
+  /** @internal Decode the content of an entity chunk. */
+  decodeEntityChunk(
+    schema: BrdbSchema,
+    bytes: Uint8Array
+  ): {
+    soa: any;
+    entities: Pick<EntityRecord, 'typeName' | 'className' | 'data'>[];
+  } {
     const globalData = this.globalData();
-    const r = new ByteReader(bytes);
+    const r = new ByteReader(bytes, 0, this.limits.maxValues);
     const soa: any = schema.readValue(r, 'BRSavedEntityChunkSoA');
     // A hostile/corrupt chunk could claim billions of entities from a
     // single counter with no backing rows; validate the total against the
@@ -701,71 +807,75 @@ export class WorldReader {
       throw new Error(
         'brdb: entity counters do not match persistent index count'
       );
-    // Very old (legacy) worlds omit EntityDataClassNames from GlobalData
-    // entirely; fall back to the known entity-type-to-class table, using
-    // 'Unknown' for anything not in it (an 'Unknown' struct decode throws
-    // loudly below, same as the reference behavior for such saves).
     const entityDataClassNames: string[] =
       globalData.EntityDataClassNames ??
-      globalData.EntityTypeNames.map(
-        (n: string) => ENTITY_TYPE_STRUCTS.get(n) ?? 'Unknown'
-      );
-    // Colors are stored linear on older saves (or any save whose schema
-    // simply omits the flag); convert to sRGB on read, alpha untouched.
-    const entityColorsLinear: boolean = soa.bColorsAreLinear ?? true;
+      globalData.EntityTypeNames.map(legacyEntityClass);
 
-    const entities: EntityRecord[] = [];
-    let index = 0;
+    const entities: Pick<EntityRecord, 'typeName' | 'className' | 'data'>[] =
+      [];
     for (const counter of soa.TypeCounters) {
       const typeName: string =
         globalData.EntityTypeNames[counter.TypeIndex] ?? '<invalid>';
       const rawClass: string | undefined =
         entityDataClassNames[counter.TypeIndex];
       const className = rawClass && rawClass !== 'None' ? rawClass : null;
-      for (let i = 0; i < counter.NumEntities; i++) {
-        const rawColors = soa.ColorsAndAlphas[index];
-        // Added with AssemblyIds; older saves omit both.
-        const rawUpper = soa.UpperColorsAndAlphas?.[index];
+      for (let i = 0; i < counter.NumEntities; i++)
         entities.push({
           typeName,
           className,
-          persistentIndex: soa.PersistentIndices[index],
-          ownerIndex: soa.OwnerIndices[index],
-          // Added alongside the per-entity original-owner update; older
-          // saves omit this column and mirror the owner index instead.
-          originalOwnerIndex:
-            soa.OriginalOwnerIndices?.[index] ?? soa.OwnerIndices[index],
-          location: soa.Locations[index],
-          rotation: soa.Rotations[index],
-          frozen: bit(soa.PhysicsLockedFlags, index),
-          sleeping: bit(soa.PhysicsSleepingFlags, index),
-          linearVelocity: soa.LinearVelocities[index],
-          angularVelocity: soa.AngularVelocities[index],
-          colors: entityColorsLinear
-            ? entityColorsToSrgb(rawColors)
-            : rawColors,
-          upperColors:
-            rawUpper === undefined
-              ? null
-              : entityColorsLinear
-              ? entityColorsToSrgb(rawUpper)
-              : rawUpper,
-          assemblyId: soa.AssemblyIds?.[index] ?? 0,
-          remainingLifeSpan: soa.RemainingLifeSpans?.[index] ?? 0,
           data: className
             ? (schema.readValue(r, className) as Record<string, BrdbValue>)
             : null,
         });
-        index += 1;
-      }
     }
     if (r.remaining !== 0)
       throw new Error(`brdb: ${r.remaining} trailing bytes after entity chunk`);
-    return entities;
+    return { soa, entities };
   }
 
-  /** Lazily decode every entity, one chunk at a time. */
+  /** Decode one entity chunk. */
+  entityChunk(chunk: ChunkCoord): EntityRecord[] {
+    const { soa, entities } = this.entityChunkSoa(chunk);
+    // Colors are stored linear on older saves (or any save whose schema
+    // simply omits the flag); convert to sRGB on read, alpha untouched.
+    const entityColorsLinear: boolean = soa.bColorsAreLinear ?? true;
+    return entities.map(({ typeName, className, data }, index) => {
+      const rawColors = soa.ColorsAndAlphas[index];
+      // Added with AssemblyIds; older saves omit both.
+      const rawUpper = soa.UpperColorsAndAlphas?.[index];
+      return {
+        typeName,
+        className,
+        persistentIndex: soa.PersistentIndices[index],
+        ownerIndex: soa.OwnerIndices[index],
+        // Added alongside the per-entity original-owner update; older
+        // saves omit this column and mirror the owner index instead.
+        originalOwnerIndex:
+          soa.OriginalOwnerIndices?.[index] ?? soa.OwnerIndices[index],
+        location: soa.Locations[index],
+        rotation: soa.Rotations[index],
+        frozen: bit(soa.PhysicsLockedFlags, index),
+        sleeping: bit(soa.PhysicsSleepingFlags, index),
+        linearVelocity: soa.LinearVelocities[index],
+        angularVelocity: soa.AngularVelocities[index],
+        colors: entityColorsLinear ? entityColorsToSrgb(rawColors) : rawColors,
+        upperColors:
+          rawUpper === undefined
+            ? null
+            : entityColorsLinear
+            ? entityColorsToSrgb(rawUpper)
+            : rawUpper,
+        assemblyId: soa.AssemblyIds?.[index] ?? 0,
+        remainingLifeSpan: soa.RemainingLifeSpans?.[index] ?? 0,
+        data,
+      };
+    });
+  }
+
+  /** Lazily decode every entity, one chunk at a time. A world from before
+   * there were entities has none. */
   *entities(): Generator<EntityRecord, void, void> {
+    if (!this.fs.findFileByPath(this.path('Entities/ChunkIndex.mps'))) return;
     for (const ref of this.entityChunkIndex().chunks)
       yield* this.entityChunk(ref.index);
   }

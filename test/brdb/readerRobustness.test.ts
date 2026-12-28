@@ -159,13 +159,22 @@ function buildBricksFs(opts: {
 }
 
 describe('linear-to-sRGB color conversion', () => {
-  test('linearToSrgb matches hand-computed values', () => {
-    expect(linearToSrgb(0)).toBe(0);
-    expect(linearToSrgb(15)).toBe(4);
-    expect(linearToSrgb(16)).toBe(72);
-    expect(linearToSrgb(55)).toBe(126);
-    expect(linearToSrgb(100)).toBe(166);
-    expect(linearToSrgb(255)).toBe(255);
+  test('linearToSrgb matches the game', () => {
+    // linear values and what the game saved them as
+    for (const [linear, srgb] of [
+      [0, 0],
+      [2, 22],
+      [3, 28],
+      [6, 42],
+      [8, 50],
+      [17, 73],
+      [57, 130],
+      [72, 145],
+      [136, 193],
+      [235, 246],
+      [255, 255],
+    ])
+      expect(linearToSrgb(linear)).toBe(srgb);
   });
 
   test('bricks() converts colors when bColorsAreLinear is absent from the schema', () => {
@@ -176,7 +185,7 @@ describe('linear-to-sRGB color conversion', () => {
     );
     const fs = buildBricksFs({ chunkSchema, chunkValue: baseBrickChunkValue });
     const [brick] = [...new WorldReader(fs).bricks(1)];
-    expect(brick.color).toEqual([228, 166, 3]);
+    expect(brick.color).toEqual([229, 168, 56]);
     expect(brick.material_intensity).toBe(5); // alpha/intensity untouched
   });
 
@@ -185,7 +194,7 @@ describe('linear-to-sRGB color conversion', () => {
       chunkValue: { ...baseBrickChunkValue, bColorsAreLinear: true },
     });
     const [brick] = [...new WorldReader(fs).bricks(1)];
-    expect(brick.color).toEqual([228, 166, 3]);
+    expect(brick.color).toEqual([229, 168, 56]);
   });
 
   test('bricks() passes colors through unchanged when bColorsAreLinear is false', () => {
@@ -233,7 +242,7 @@ describe('linear-to-sRGB color conversion', () => {
       entitySchema.encode('BRSavedEntityChunkSoA', soaValue)
     );
     const [entity] = new WorldReader(fs).entityChunk({ x: 0, y: 0, z: 0 });
-    expect(entity.colors.Color0).toEqual({ R: 228, G: 166, B: 3, A: 5 });
+    expect(entity.colors.Color0).toEqual({ R: 229, G: 168, B: 56, A: 5 });
     // an untouched slot's white stays white after conversion (0 and 255 are
     // both fixed points of the formula)
     expect(entity.colors.Color1).toEqual(whiteColor);
@@ -355,13 +364,42 @@ describe('brickChunkIndex legacy field fallbacks', () => {
     expect(new WorldReader(fs).brickChunkIndex(1)).toEqual([
       {
         index: { x: 0, y: 0, z: 0 },
-        offset: { x: 1024, y: 1024, z: 1024 },
+        offset: { x: 0, y: 0, z: 0 },
         size: 2048,
         numBricks: 1,
         numComponents: 0,
         numWires: 0,
       },
     ]);
+    const [brick] = [...new WorldReader(fs).bricks(1)];
+    expect(brick.position).toEqual([0, 0, 6]);
+
+    // sub-grids were stored half a chunk off before the column too
+    for (const file of ['ChunkIndex.mps', 'Chunks/0_0_0.mps'])
+      fs.set(
+        `World/0/Bricks/Grids/2/${file}`,
+        fs.readFile(`World/0/Bricks/Grids/1/${file}`)
+      );
+    const [ref] = new WorldReader(fs).brickChunkIndex(2);
+    expect(ref.offset).toEqual({ x: 1024, y: 1024, z: 1024 });
+    const [inner] = [...new WorldReader(fs).bricks(2)];
+    expect(inner.position).toEqual([1024, 1024, 1030]);
+  });
+
+  test('bricks() places each chunk at its stored offset', () => {
+    const fs = buildBricksFs({
+      chunkIndexValue: {
+        Chunk3DIndices: [{ X: 0, Y: 0, Z: 0 }],
+        ChunkOffsets: [{ X: 1024, Y: -8, Z: 0 }],
+        ChunkSizes: [2048],
+        NumBricks: [1],
+        NumComponents: [0],
+        NumWires: [0],
+      },
+      chunkValue: baseBrickChunkValue,
+    });
+    const [brick] = [...new WorldReader(fs).bricks(1)];
+    expect(brick.position).toEqual([1024, -8, 6]);
   });
 });
 
@@ -720,7 +758,7 @@ describe('entityChunk legacy field fallbacks', () => {
     expect(entity.data).toMatchObject({ EntityTag: 'tag' });
   });
 
-  test('an entity type absent from the lookup table falls back to Unknown and throws loudly', () => {
+  test('an entity type absent from the lookup table is read by its class name', () => {
     const globalDataSchemaNoClassNames = schemaWithout(
       'BRSavedGlobalDataSoA',
       'BRSavedGlobalDataSoA',
@@ -739,7 +777,6 @@ describe('entityChunk legacy field fallbacks', () => {
       })
     );
     const entitySchema = embeddedSchema('BRSavedEntityChunkSoA');
-    fs.set('World/0/Entities/ChunksShared.schema', entitySchema.toBinary());
     const soaValue: Record<string, BrdbValue> = {
       TypeCounters: [{ TypeIndex: 0, NumEntities: 1 }],
       PersistentIndices: [1],
@@ -762,12 +799,26 @@ describe('entityChunk legacy field fallbacks', () => {
       bColorsAreLinear: false,
       FormatVersion: 1,
     };
-    fs.set(
-      'World/0/Entities/Chunks/0_0_0.mps',
-      entitySchema.encode('BRSavedEntityChunkSoA', soaValue)
+    const read = () => {
+      fs.set('World/0/Entities/ChunksShared.schema', entitySchema.toBinary());
+      const w = new ByteWriter();
+      entitySchema.writeValue(w, 'BRSavedEntityChunkSoA', soaValue);
+      w.u8(0xc3);
+      fs.set('World/0/Entities/Chunks/0_0_0.mps', w.toBytes());
+      return new WorldReader(fs).entityChunk({ x: 0, y: 0, z: 0 });
+    };
+    expect(read).toThrow(/unknown type BP_Entity_SomethingObscure_C/);
+    entitySchema.structs.set(
+      'BP_Entity_SomethingObscure_C',
+      new Map([['bOn', { kind: 'type', type: 'bool' }]])
     );
-    expect(() => new WorldReader(fs).entityChunk({ x: 0, y: 0, z: 0 })).toThrow(
-      /unknown type Unknown/
-    );
+    expect(read()[0]).toMatchObject({
+      typeName: 'Entity_SomethingObscure',
+      data: { bOn: true },
+    });
+  });
+
+  test('a world from before there were entities has none', () => {
+    expect([...new WorldReader(new MemFs()).entities()]).toEqual([]);
   });
 });

@@ -132,13 +132,39 @@ export class ByteWriter {
   }
 }
 
+/** Most values one file may decode to, unless a reader is given another
+ * limit: about 9 million bricks in a single chunk. */
+export const DEFAULT_MAX_VALUES = 128 * 1024 * 1024;
+
 export class ByteReader {
   private view: DataView;
   offset: number;
+  /** Whether an object in an EA3 `wire_graph_variant` is followed by its
+   * asset index, which the first saves with wires leave out. */
+  wireObjectIndex = true;
+  private valuesLeft: number;
 
-  constructor(public data: Uint8Array, offset = 0) {
+  constructor(
+    public data: Uint8Array,
+    offset = 0,
+    maxValues = DEFAULT_MAX_VALUES
+  ) {
     this.view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     this.offset = offset;
+    // Schemas can describe values that take no bytes, so the data running out
+    // is not enough to stop a decode. Real data is nowhere near 64 values a
+    // byte; the constant leaves room for small files.
+    this.valuesLeft = Math.min(maxValues, data.length * 64 + 65536);
+  }
+
+  /** Count `n` values about to be decoded, before anything is allocated for
+   * them, and throw when the data decodes to more than it may. */
+  countValues(n: number): void {
+    this.valuesLeft -= n;
+    if (this.valuesLeft < 0)
+      throw new RangeError(
+        `brdb: ${this.data.length} bytes of data decode to too many values`
+      );
   }
 
   get remaining(): number {

@@ -11,10 +11,12 @@ import {
   fieldAliases,
   migrateBrickAsset,
   migrateBrickColumns,
+  raiseProceduralStart,
   migrateComponentType,
   migrateExternalAsset,
   migrateFilePath,
   migrateValue,
+  migrateWirePort,
   MigrationStep,
   needsMigration,
   openLatest,
@@ -26,10 +28,16 @@ import {
 } from '../../src/brdb/migrate';
 import { MIGRATION_STEPS } from '../../src/brdb/migrations';
 import { WorldReader } from '../../src/brdb/reader';
+import { olderDataValues } from '../../src/brdb/recode';
 import { BrdbSchema, BrdbValue, embeddedSchema } from '../../src/brdb/schema';
 import { writeBrzContainer } from '../../src/brdb/brz';
-import { file, folder, PendingEntry } from '../../src/brdb/pending';
-import { saveToPendingFs, writeBrzLegacy } from '../../src/brdb/world';
+import {
+  file,
+  folder,
+  PendingEntry,
+  setPendingNode,
+} from '../../src/brdb/pending';
+import { saveToPendingFs, World, writeBrzLegacy } from '../../src/brdb/world';
 
 /** Two synthetic steps: `old` renames types by prefix and bricks, `new`
  * renames one of the results again and renames a field of its data. */
@@ -101,6 +109,17 @@ describe('migration steps', () => {
     expect(stepDetects(CHAINED_STEPS[1], between, 'Root')).toBe(true);
     // Schema conditions never hold for a bundle without a world.
     expect(stepDetects(CHAINED_STEPS[0], null, 'Root')).toBe(false);
+
+    // builds that had the new container and still the old components
+    const [first] = MIGRATION_STEPS;
+    const early = readBack(
+      'struct BrickComponentData_WireGraph_DeltaTime { A: i64 }',
+      'Latest'
+    );
+    expect(stepDetects(first, early, 'Meta')).toBe(true);
+    expect(
+      stepDetects(first, embeddedSchema('BRSavedComponentChunkSoA_max'), 'Meta')
+    ).toBe(false);
   });
 });
 
@@ -118,11 +137,20 @@ const EA3_SCHEMA = `
   variant WireGraphVariant { f64, i64, bool, WireGraphEnumWrapper }
   struct WireGraphDoubleArray { Values: f64[] }
   struct WireGraphStringArray { Values: str[] }
-  variant WireGraphArrayVariant { WireGraphDoubleArray, WireGraphStringArray }
+  struct WireGraphEnumArray_EBrickAxis { Values: EBrickAxis[] }
+  variant WireGraphEnumArrayVariant { WireGraphEnumArray_EBrickAxis }
+  struct WireGraphEnumArrayWrapper { Enum: WireGraphEnumArrayVariant }
+  variant WireGraphArrayVariant { WireGraphDoubleArray, WireGraphStringArray, WireGraphEnumArrayWrapper }
   struct WireGraphMap_int64_double { Values: {i64: f64} }
-  variant WireGraphMapVariant_int64 { WireGraphMap_int64_double }
+  struct WireGraphMap_int64_EBrickAxis { Values: {i64: EBrickAxis} }
+  variant WireGraphEnumMapVariant_int64 { WireGraphMap_int64_EBrickAxis }
+  struct WireGraphEnumMapWrapper_int64 { Enum: WireGraphEnumMapVariant_int64 }
+  variant WireGraphMapVariant_int64 { WireGraphMap_int64_double, WireGraphEnumMapWrapper_int64 }
   struct WireGraphMapKeyWrapper_int64 { Map: WireGraphMapVariant_int64 }
-  variant WireGraphMapVariant { WireGraphMapKeyWrapper_int64 }
+  struct WireGraphMap_FWeakObjectPtr_double {}
+  variant WireGraphMapVariant_FWeakObjectPtr { WireGraphMap_FWeakObjectPtr_double }
+  struct WireGraphMapKeyWrapper_FWeakObjectPtr { Map: WireGraphMapVariant_FWeakObjectPtr }
+  variant WireGraphMapVariant { WireGraphMapKeyWrapper_int64, WireGraphMapKeyWrapper_FWeakObjectPtr }
   struct BrickComponentData_WireGraphPseudo_Var { Value: WireGraphVariant }
   struct BrickComponentData_WireGraphPseudo_ArrayVar { Value: WireGraphArrayVariant }
   struct BrickComponentData_WireGraphPseudo_MapVar { Value: WireGraphMapVariant }
@@ -232,6 +260,62 @@ describe('migrateValue', () => {
       'BrickComponentData_ArrayVar'
     );
     expect(out.Value).toEqual({ $elementType: 'str', $array: [] });
+  });
+
+  test('wrapped enum arrays and maps keep their enum', () => {
+    const enums = (member: string, value: BrdbValue) =>
+      ({ Enum: { $variant: member, value } } as unknown as BrdbValue);
+    expect(
+      migrateThrough(
+        'BrickComponentData_WireGraphPseudo_ArrayVar',
+        {
+          Value: {
+            $variant: 'WireGraphEnumArrayWrapper',
+            value: enums('WireGraphEnumArray_EBrickAxis', { Values: [2, 0] }),
+          },
+        } as unknown as BrdbValue,
+        'BrickComponentData_ArrayVar'
+      ).Value
+    ).toEqual({ $elementType: 'EBrickAxis', $array: [2, 0] });
+    expect(
+      migrateThrough(
+        'BrickComponentData_WireGraphPseudo_MapVar',
+        {
+          Value: {
+            $variant: 'WireGraphMapKeyWrapper_int64',
+            value: {
+              Map: {
+                $variant: 'WireGraphEnumMapWrapper_int64',
+                value: enums('WireGraphMap_int64_EBrickAxis', {
+                  Values: { $map: [[7, 1]] },
+                } as unknown as BrdbValue),
+              },
+            },
+          },
+        } as unknown as BrdbValue,
+        'BrickComponentData_MapVar'
+      ).Value
+    ).toEqual({
+      $keyType: 'i64',
+      $valueType: 'EBrickAxis',
+      $map: [[7, 1]],
+    });
+  });
+
+  test('a map saved without its entries is empty', () => {
+    const out = migrateThrough(
+      'BrickComponentData_WireGraphPseudo_MapVar',
+      {
+        Value: {
+          $variant: 'WireGraphMapKeyWrapper_FWeakObjectPtr',
+          value: {
+            Map: { $variant: 'WireGraphMap_FWeakObjectPtr_double', value: {} },
+          },
+        },
+      } as unknown as BrdbValue,
+      'BrickComponentData_MapVar'
+    );
+    expect(out.Value).toMatchObject({ $valueType: 'f64', $map: [] });
   });
 
   test('wire graph maps become dynamic maps', () => {
@@ -348,11 +432,38 @@ describe('renameTable', () => {
     ]);
   });
 
+  test('names that were already the same stay the same', () => {
+    expect(renameTable(['A', 'B', 'A'], rename({ A: 'X' }))).toEqual({
+      names: ['X', 'B', 'X'],
+      remap: new Map(),
+    });
+    expect(renameTable(['A', 'A'], rename({})).names).toEqual(['A', 'A']);
+  });
+
   test('a duplicate name throws', () => {
     // C stays (remapped onto X's entry) while D is renamed to C.
     expect(() =>
       renameTable(['A', 'C', 'D'], rename({ A: 'X', C: 'X', D: 'C' }))
     ).toThrow(/two table entries to C/);
+  });
+});
+
+describe('raiseProceduralStart', () => {
+  test('makes room for a basic brick that moves past the start', () => {
+    // two basic bricks and two procedural slots; the first moves to entry 6
+    const types = [0, 1, 2, 3];
+    const remap = new Map([[0, 6]]);
+    expect(raiseProceduralStart(2, types, remap)).toBe(7);
+    expect(types).toEqual([0, 1, 7, 8]);
+    migrateBrickColumns(7, types, [], [], remap, new Map(), new Map());
+    expect(types).toEqual([6, 1, 7, 8]);
+  });
+
+  test('leaves a chunk alone that has the room', () => {
+    const types = [0, 1, 7, 2];
+    expect(raiseProceduralStart(7, types, new Map([[0, 6]]))).toBe(7);
+    expect(raiseProceduralStart(3, [1, 3], new Map([[0, 6]]))).toBe(3);
+    expect(types).toEqual([0, 1, 7, 2]);
   });
 });
 
@@ -491,6 +602,123 @@ types {
       Kept: 2.5,
     });
     expect(() => schema.encode('Data', data)).not.toThrow();
+  });
+
+  test('matches the values of enums stored with their type by name', () => {
+    const old = BrdbSchema.fromText(`
+enum EBrickMaterial {
+    EBrickMaterial::Plastic = 0,
+    EBrickMaterial::Unlit = 1,
+    EBrickMaterial::Metallic = 2,
+}
+struct Data { Plain: EBrickMaterial, Typed: dynamic_enum, List: dynamic_array }
+`);
+    const now = BrdbSchema.fromText(`
+types { EBrickMaterial }
+enum EBrickMaterial {
+    EBrickMaterial::Glow = 0,
+    EBrickMaterial::Metallic = 1,
+    EBrickMaterial::Plastic = 2,
+}
+struct Data { Plain: dynamic_enum, Typed: dynamic_enum, List: dynamic_array }
+`);
+    const convert = (value: number) => {
+      const $enum = 'EBrickMaterial';
+      const data = conformStruct(now, old, 'Data', 'Data', {
+        Plain: value,
+        Typed: { $enum, value } as any,
+        List: { $elementType: $enum, $array: [value] } as any,
+      }) as any;
+      const variant = conformStruct(now, old, null, 'Data', {
+        Typed: { $variant: $enum, value },
+      }) as any;
+      expect(data.Plain.$enum).toBe($enum);
+      expect(data.Typed.$enum).toBe($enum);
+      expect(variant.Typed.$enum).toBe($enum);
+      return [
+        data.Plain.value,
+        data.Typed.value,
+        data.List.$array[0],
+        variant.Typed.value,
+      ];
+    };
+    expect(convert(0)).toEqual([2, 2, 2, 2]);
+    // renamed to Glow
+    expect(convert(1)).toEqual([0, 0, 0, 0]);
+    expect(convert(2)).toEqual([1, 1, 1, 1]);
+  });
+
+  test('fills variants and dynamic containers from before they held values', () => {
+    const old = BrdbSchema.fromText(`
+struct Nothing {}
+enum EColor {
+    EColor::Blue = 0,
+    EColor::Red = 1,
+}
+struct Item {
+    Name: str,
+}
+variant Entry {
+    Item,
+}
+struct Data {
+    Plain: f64,
+    Flag: bool,
+    None: Nothing,
+    List: Nothing,
+    Entry: Entry,
+    Colors: dynamic_array,
+}
+types {
+    EColor,
+}
+`);
+    const now = BrdbSchema.fromText(`
+enum EColor {
+    EColor::Red = 0,
+    EColor::Blue = 1,
+}
+struct Item {
+    Name: str,
+    Count: i32,
+}
+variant Entry {
+    Item,
+}
+variant Wire {
+    f64,
+    Bool,
+}
+struct Data {
+    Plain: Wire,
+    Flag: Wire,
+    None: Entry,
+    List: dynamic_array,
+    Entry: Entry,
+    Colors: dynamic_array,
+}
+types {
+    EColor,
+    f64,
+}
+`);
+    const data = conformStruct(now, old, 'Data', 'Data', {
+      Plain: 2.5,
+      Flag: true,
+      None: {},
+      List: {},
+      Entry: { $variant: 'Item', value: { Name: 'a' } },
+      Colors: { $elementType: 'EColor', $array: [0, 1] },
+    } as unknown as Record<string, BrdbValue>);
+    expect(data).toEqual({
+      Plain: { $variant: 'f64', value: 2.5 },
+      Flag: { $variant: 'Bool', value: true },
+      None: { $variant: 'Item', value: { Name: '', Count: 0 } },
+      List: { $elementType: 'f64', $array: [] },
+      Entry: { $variant: 'Item', value: { Name: 'a', Count: 0 } },
+      Colors: { $elementType: 'EColor', $array: [1, 0] },
+    });
+    expect(() => now.encode('Data', data)).not.toThrow();
   });
 });
 
@@ -840,5 +1068,231 @@ struct BrickComponentData_BrickPropertyChanger {
         struct: 'BrickComponentData_BotSpawn',
       })
     ).toEqual({ RespawnTime: 5 });
+  });
+});
+
+describe('gates from the first builds', () => {
+  const EA3 = MIGRATION_STEPS.slice(0, 1);
+
+  test('types and bricks take their current names', () => {
+    for (const [from, to] of [
+      ['Component_GateAddFloat', 'BrickComponentType_Expr_MathAdd'],
+      ['Component_ConstantBool', 'BrickComponentType_Var'],
+      ['Component_GateTimer', 'BrickComponentType_BufferSeconds'],
+      [
+        'BrickComponent_WireGraph_Expr_EdgeDetector',
+        'BrickComponentType_Expr_EdgeDetector',
+      ],
+      [
+        'BrickComponentType_WireGraph_Exec_Controller_DisplayText',
+        'BrickComponentType_Exec_PlayerState_DisplayText',
+      ],
+    ])
+      expect(migrateComponentType(from)).toBe(to);
+    expect(migrateBrickAsset('B_1x1_Gate_Timer')).toEqual({
+      kind: 'basic',
+      asset: 'B_1x1_Gate_BufferSeconds',
+    });
+  });
+
+  test('ports are renamed for the gates that have them', () => {
+    const text = 'BrickComponentType_WireGraph_Exec_Controller_DisplayText';
+    expect(migrateWirePort(text, 'Controller')).toBe('PlayerState');
+    expect(migrateWirePort(text, 'AnchorX')).toBe('Anchor.X');
+    expect(migrateWirePort(text, 'Exec')).toBe('Exec');
+    expect(migrateWirePort('Component_GateTimer', 'bOutput')).toBe('Output');
+    const splitter = 'Component_Internal_InputSplitter';
+    expect(migrateWirePort(splitter, 'PlayerInput')).toBe('Character');
+    expect(migrateWirePort('Component_GateNotBool', 'bOutput')).toBe('bOutput');
+  });
+
+  test('wires follow the renamed ports', () => {
+    const w = new World();
+    const brick = (x: number, type: string) =>
+      w.addBrick({ position: [x, 0, 6], components: [{ type, data: {} }] });
+    const timer = 'BrickComponentType_BufferSeconds';
+    const not = 'BrickComponentType_Expr_LogicalNOT';
+    const [a, b] = [brick(0, timer), brick(20, not)];
+    w.addWire(
+      { brick: b, component_type: not, port: 'bOutput' },
+      { brick: a, component_type: timer, port: 'Input' }
+    );
+    w.addWire(
+      { brick: a, component_type: timer, port: 'Output' },
+      { brick: b, component_type: not, port: 'bInput' }
+    );
+    // the same world under the first names: the two gates share port names
+    const tree = w.toPendingFs();
+    const world = (tree.find(([n]) => n === 'World')![1] as any).children[0][1];
+    const data = world.children.find(
+      ([n]: PendingEntry) => n === 'GlobalData.mps'
+    )[1];
+    const schema = embeddedSchema('BRSavedGlobalDataSoA');
+    const gd = schema.decode(data.content, 'BRSavedGlobalDataSoA') as any;
+    const rename = (names: string[], to: Record<string, string>) =>
+      names.map(n => to[n] ?? n);
+    gd.ComponentTypeNames = rename(gd.ComponentTypeNames, {
+      [timer]: 'Component_GateTimer',
+      [not]: 'Component_GateNotBool',
+    });
+    gd.ComponentWirePortNames = ['bInput', 'bOutput'];
+    data.content = schema.encode('BRSavedGlobalDataSoA', gd);
+    const wiresPath = 'World/0/Bricks/WiresShared.schema';
+    const reader = WorldReader.from(writeBrzContainer(tree));
+    const wires = world.children
+      .find(([n]: PendingEntry) => n === 'Bricks')[1]
+      .children.find(([n]: PendingEntry) => n === 'Grids')[1]
+      .children[0][1].children.find(([n]: PendingEntry) => n === 'Wires')[1]
+      .children[0][1];
+    const soa = reader.wireChunkSoa(1, { x: 0, y: 0, z: 0 });
+    for (const row of soa.LocalWireSources) row.PortIndex = 1;
+    for (const row of soa.LocalWireTargets) row.PortIndex = 0;
+    wires.content = reader.schema(wiresPath).encode('BRSavedWireChunkSoA', soa);
+
+    const old = WorldReader.from(writeBrzContainer(tree));
+    const latest = WorldReader.from(writeBrzContainer(toLatest(old, EA3)));
+    const ends = latest
+      .wireChunk(1, { x: 0, y: 0, z: 0 })
+      .local.map(({ source: s, target: t }) =>
+        [s.componentType, s.port, t.componentType, t.port].join(' ')
+      );
+    expect(ends.sort()).toEqual([
+      `${timer} Output ${not} bInput`,
+      `${not} bOutput ${timer} Input`,
+    ]);
+  });
+
+  test('settings that changed shape are kept', () => {
+    const type = 'BrickComponentType_WireGraph_Exec_Controller_DisplayText';
+    const struct = 'BrickComponentData_WireGraph_Exec_Controller_DisplayText';
+    const old = embeddedSchema('BRSavedComponentChunkSoA_max');
+    old.structs.set(
+      struct,
+      new Map(
+        Object.entries({
+          AnchorX: 'f32',
+          AnchorY: 'f32',
+          FontColor: 'Color',
+        }).map(([name, type]) => [name, { kind: 'type', type }])
+      )
+    );
+    const value = {
+      AnchorX: 0.5,
+      AnchorY: 1,
+      FontColor: { R: 24, G: 20, B: 255, A: 255 },
+    };
+    const now = COMPONENT_TYPE_STRUCTS.get(migrateComponentType(type))!;
+    const data = conformStruct(
+      embeddedSchema('BRSavedComponentChunkSoA_max'),
+      old,
+      struct,
+      now,
+      migrateValue(value, EA3, { struct }) as Record<string, BrdbValue>
+    );
+    expect(data.Anchor).toEqual({ X: 0.5, Y: 1 });
+    expect(data.FontColor).toEqual({
+      R: Math.fround(0.009134058840572834),
+      G: Math.fround(0.006995410192757845),
+      B: 1,
+      A: 1,
+    });
+  });
+
+  test('wheel engines from before their tuning get the values they had', () => {
+    const schema = embeddedSchema('BRSavedComponentChunkSoA_max');
+    const values = (fields: string[]) =>
+      olderDataValues(schema, 'BrickComponentData_WheelEngine_V2', {
+        has: f => fields.includes(f),
+      });
+    expect(values([])).toEqual({
+      MassDistribution: 1,
+      LiftMultiplier: 1,
+      VerticalLiftMultiplier: 1,
+      ThrustMultiplier: 1,
+    });
+    expect(values(['MigrationVersion'])).toBeUndefined();
+  });
+});
+
+describe('steps for a whole world', () => {
+  const step = (rest: Partial<MigrationStep>): MigrationStep => ({
+    name: 'made_up',
+    description: '',
+    detect: {},
+    ...rest,
+  });
+  const upgrade = (world: World | PendingEntry[], s: MigrationStep) => {
+    const tree = world instanceof World ? world.toPendingFs() : world;
+    const reader = WorldReader.from(writeBrzContainer(tree));
+    return WorldReader.from(writeBrzContainer(toLatest(reader, [s])));
+  };
+  const at = { x: 0, y: 0, z: 0 };
+
+  test('a renamed port takes its wires and its label along', () => {
+    const w = new World();
+    const type = 'BrickComponentType_Expr_LogicalNOT';
+    const [a, b] = [0, 20].map(x =>
+      w.addBrick({ position: [x, 0, 6], components: [{ type }] })
+    );
+    const port = (brick: any, name: string) => ({
+      brick,
+      component_type: type,
+      port: name,
+    });
+    w.addWire(port(a, 'OldOutput'), port(b, 'bInput'));
+    w.addWireLabel(port(a, 'OldOutput'), 'hi');
+    w.addWireLabel(port(b, 'bOutput'), 'there');
+    const latest = upgrade(
+      w,
+      step({ ports: [{ component: type, from: 'OldOutput', to: 'NewOutput' }] })
+    );
+    const names = latest.globalData().ComponentWirePortNames;
+    const { soa } = latest.componentChunk(1, at);
+    expect(latest.wireChunk(1, at).local[0].source.port).toBe('NewOutput');
+    expect(soa.WirePortLabelPortIndices.map((i: number) => names[i])).toEqual([
+      'NewOutput',
+      'bOutput',
+    ]);
+    expect(soa.WirePortLabels).toEqual(['hi', 'there']);
+  });
+
+  test('a basic brick can become one the chunk did not count', () => {
+    const w = new World();
+    w.addBrick({ asset: 'B_1x1F_Round', position: [0, 0, 2] });
+    w.addBrick({
+      asset: 'PB_DefaultBrick',
+      size: [5, 5, 6],
+      position: [20, 0, 6],
+    });
+    w.addBrick({ asset: 'B_2x2F_Round', position: [4096, 0, 2] });
+    const tree = w.toPendingFs();
+    const reader = WorldReader.from(writeBrzContainer(tree));
+    // as if the far chunk's asset was added to the table in a later save
+    const chunk = reader.brickChunkSoa(1, at);
+    expect(chunk.ProceduralBrickStartingIndex).toBe(2);
+    expect(chunk.BrickTypeIndices).toEqual([0, 2]);
+    chunk.ProceduralBrickStartingIndex = 1;
+    chunk.BrickTypeIndices = [0, 1];
+    setPendingNode(
+      tree,
+      'World/0/Bricks/Grids/1/Chunks/0_0_0.mps',
+      file(
+        reader
+          .schema('World/0/Bricks/ChunksShared.schema')
+          .encode('BRSavedBrickChunkSoA', chunk)
+      )
+    );
+    const latest = upgrade(
+      tree,
+      step({ bricks: { renames: { B_1x1F_Round: 'B_2x2F_Round' } } })
+    );
+    const assets = latest.brickAssets();
+    expect(
+      [...latest.bricks()].map(b => [assets[b.asset_name_index], b.position[0]])
+    ).toEqual([
+      ['B_2x2F_Round', 0],
+      ['PB_DefaultBrick', 20],
+      ['B_2x2F_Round', 4096],
+    ]);
   });
 });

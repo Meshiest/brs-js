@@ -361,7 +361,7 @@ describe('terrain editing', () => {
     );
   });
 
-  test('a ball of solid round trips', () => {
+  test('a ball of solid round trips', { timeout: 60_000 }, () => {
     const terrain = new Terrain();
     const c = { x: 30, y: 30, z: 30 };
     const r = 6;

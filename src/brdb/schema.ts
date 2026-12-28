@@ -218,6 +218,18 @@ const EA3_WIRE_GRAPH_VARIANT_MEMBERS = [
 ];
 const EA3_WIRE_GRAPH_PRIM_MATH_VARIANT_MEMBERS = ['f64', 'i64'];
 
+/** @internal the alternatives of a variant type, the EA3 unions included;
+ * undefined when `ty` isn't one */
+export function variantMembers(
+  schema: BrdbSchema,
+  ty: string
+): readonly string[] | undefined {
+  if (ty === EA3_WIRE_GRAPH_VARIANT) return EA3_WIRE_GRAPH_VARIANT_MEMBERS;
+  if (ty === EA3_WIRE_GRAPH_PRIM_MATH_VARIANT)
+    return EA3_WIRE_GRAPH_PRIM_MATH_VARIANT_MEMBERS;
+  return schema.variants.get(ty);
+}
+
 /** @internal shared with the plan-cached writer in writePlan.ts */
 export function asVariant(value: BrdbValue, ty: string): BrdbVariant {
   if (
@@ -261,6 +273,8 @@ export interface FlatLayout {
   type: string;
   size: number;
   align: number;
+  /** how many values one element decodes to, itself included */
+  values: number;
   /** struct fields; absent for scalars */
   fields?: { name: string; offset: number; layout: FlatLayout }[];
 }
@@ -297,6 +311,14 @@ function readPropDesc(r: ByteReader): PropDesc {
  * or a power of two, not just the indices, like `EBrickCollisionChannels`)
  * is stored as a mask of its flags. */
 export function enumFlagMask(values: ReadonlyMap<string, number>) {
+  let mask = flagMasks.get(values);
+  if (mask === undefined) flagMasks.set(values, (mask = computeMask(values)));
+  return mask;
+}
+
+const flagMasks = new WeakMap<ReadonlyMap<string, number>, number | null>();
+
+function computeMask(values: ReadonlyMap<string, number>): number | null {
   let mask = 0;
   let indexed = true;
   let i = 0;
@@ -372,6 +394,9 @@ export class BrdbSchema {
   sourceFormat: ConcreteSchemaFormat | null = null;
   private formatOverride: ConcreteSchemaFormat | null = null;
   private flatLayouts = new Map<string, FlatLayout | null>();
+  /** The external asset table of the world being written. When set, an index
+   * past its end throws instead of making the file unreadable for the game. */
+  assets: readonly unknown[] | null = null;
 
   constructor(
     readonly enums: Map<string, Map<string, number>>,
@@ -610,8 +635,9 @@ export class BrdbSchema {
 
   /** The zero value of a type: numbers 0, bool false, str '', asset refs
    * null, arrays empty, structs recursive, enums ordinal 0, variants tag 0
-   * with the first member's zero value, dynamic containers empty. */
-  zeroValue(ty: string): BrdbValue {
+   * with the first member's zero value, dynamic containers empty. `budget`
+   * caps the structs it may hold, for schemas that come from a file. */
+  zeroValue(ty: string, budget = { left: 1_000_000 }): BrdbValue {
     switch (ty) {
       case 'nil':
         return null;
@@ -654,22 +680,25 @@ export class BrdbSchema {
     if (variant) {
       const first = variant[0];
       if (first === undefined) throw new Error(`brdb: empty variant ${ty}`);
-      return { $variant: first, value: this.zeroValue(first) };
+      return { $variant: first, value: this.zeroValue(first, budget) };
     }
     if (this.enums.has(ty)) return 0;
     const struct = this.structs.get(ty);
     if (struct) {
+      budget.left -= struct.size + 1;
+      if (budget.left < 0)
+        throw new Error(`brdb: the zero value of ${ty} is too large`);
       const obj: { [k: string]: BrdbValue } = {};
       for (const [field, prop] of struct)
         obj[field] =
           prop.kind === 'type'
-            ? this.zeroValue(prop.type)
+            ? this.zeroValue(prop.type, budget)
             : prop.kind === 'map'
             ? { $map: [] }
             : [];
       return obj;
     }
-    if (BUILTIN_ALIASES[ty]) return this.zeroValue(BUILTIN_ALIASES[ty]);
+    if (BUILTIN_ALIASES[ty]) return this.zeroValue(BUILTIN_ALIASES[ty], budget);
     if (ty === DYNAMIC_ENUM) {
       const name = this.types.find(t => this.enums.has(t));
       if (name === undefined)
@@ -679,7 +708,7 @@ export class BrdbSchema {
       return { $enum: name, value: 0 };
     }
     const handle = handleStruct(ty);
-    if (handle) return this.zeroValue(this.handlePayload(ty, handle));
+    if (handle) return this.zeroValue(this.handlePayload(ty, handle), budget);
     throw new Error(`brdb: unknown type ${ty}`);
   }
 
@@ -834,14 +863,17 @@ export class BrdbSchema {
     if (cached !== undefined) return cached;
     let layout: FlatLayout | null = null;
     const prim = FLAT_SIZES[ty];
-    if (prim) layout = { type: ty, size: prim, align: prim };
+    if (prim) layout = { type: ty, size: prim, align: prim, values: 1 };
     else {
       const struct = this.structs.get(ty);
       if (struct) {
+        // A struct that contains itself has no layout.
+        this.flatLayouts.set(ty, null);
         const cLayout = this.isLatest();
         const fields: NonNullable<FlatLayout['fields']> = [];
         let offset = 0;
         let align = 1;
+        let values = 1;
         let ok = true;
         for (const [name, prop] of struct) {
           const field =
@@ -856,9 +888,16 @@ export class BrdbSchema {
           }
           fields.push({ name, offset, layout: field });
           offset += field.size;
+          values += field.values;
         }
         if (ok)
-          layout = { type: ty, size: alignUp(offset, align), align, fields };
+          layout = {
+            type: ty,
+            size: alignUp(offset, align),
+            align,
+            values,
+            fields,
+          };
       }
     }
     this.flatLayouts.set(ty, layout);
@@ -903,8 +942,7 @@ export class BrdbSchema {
       case 'class':
       case 'object':
         // asset reference: index into external_asset_references; null = -1
-        if (value === null) return mpInt(w, -1);
-        return mpUint(w, value as number);
+        return this.writeAsset(w, value);
       case EA3_WIRE_GRAPH_VARIANT:
       case EA3_WIRE_GRAPH_PRIM_MATH_VARIANT:
         return this.writeEA3WireVariant(w, ty, value);
@@ -985,6 +1023,15 @@ export class BrdbSchema {
     const i = this.typeIndex(name);
     if (i === -1) throw new Error(`brdb: '${name}' is not in the types table`);
     return this.types[i];
+  }
+
+  writeAsset(w: ByteWriter, value: BrdbValue): void {
+    if (value === null) return mpInt(w, -1);
+    if (this.assets && (value as number) >= this.assets.length)
+      throw new RangeError(
+        `brdb: asset ${value} is not in the world's externalAssets, which has ${this.assets.length}`
+      );
+    mpUint(w, value as number);
   }
 
   private writeVariantPayload(
@@ -1196,7 +1243,9 @@ export class BrdbSchema {
       case DYNAMIC_ARRAY: {
         const element = this.readTypeRef(r);
         const $array: BrdbValue[] = [];
-        for (let i = 0, n = rdArrayLen(r); i < n; i++)
+        const len = rdArrayLen(r);
+        r.countValues(len);
+        for (let i = 0; i < len; i++)
           $array.push(this.readValue(r, element, depth + 1));
         return { $elementType: element, $array } as unknown as BrdbValue;
       }
@@ -1204,7 +1253,9 @@ export class BrdbSchema {
         const key = this.readTypeRef(r);
         const val = this.readTypeRef(r);
         const $map: BrdbValue[] = [];
-        for (let i = 0, n = rdMapLen(r); i < n; i++) {
+        const len = rdMapLen(r);
+        r.countValues(len * 3);
+        for (let i = 0; i < len; i++) {
           const k = this.readValue(r, key, depth + 1);
           $map.push([k, this.readValue(r, val, depth + 1)]);
         }
@@ -1236,6 +1287,7 @@ export class BrdbSchema {
     }
     const struct = this.structs.get(ty);
     if (struct) {
+      r.countValues(struct.size + 1);
       const obj: { [k: string]: BrdbValue } = {};
       for (const [field, prop] of struct)
         obj[field] = this.readProperty(r, prop, `${ty}.${field}`, depth + 1);
@@ -1267,13 +1319,19 @@ export class BrdbSchema {
         return { $variant: member, value: rdF64(r) };
       case 'i64':
         return { $variant: member, value: wrapBig(rdInt(r, true)) };
-      case 'bool':
-        return { $variant: member, value: rdBool(r) };
+      case 'bool': {
+        // The first saves with wires can hold the byte of a bool that was
+        // never set, as an integer.
+        const m = r.peek();
+        const bool = m === 0xc2 || m === 0xc3;
+        return { $variant: member, value: bool ? rdBool(r) : rdInt(r) !== 0 };
+      }
       case 'weak_object': {
         // EA3 data stores an i64 asset index after selector 3; it must be
         // consumed or the rest of the struct misaligns. Latest follows the
         // spec's frozen layout (no payload).
-        if (this.isLatest()) return { $variant: member, value: null };
+        if (this.isLatest() || !r.wireObjectIndex)
+          return { $variant: member, value: null };
         const id = rdInt(r);
         return { $variant: member, value: id < 0 ? null : id };
       }
@@ -1295,6 +1353,7 @@ export class BrdbSchema {
         return this.readValue(r, prop.type, depth);
       case 'array': {
         const len = rdArrayLen(r);
+        r.countValues(len);
         const out: BrdbValue[] = [];
         for (let i = 0; i < len; i++)
           out.push(this.readValue(r, prop.type, depth));
@@ -1309,6 +1368,7 @@ export class BrdbSchema {
           throw new Error(
             `brdb: flat data length ${byteLen} not divisible by ${layout.size} (${ctx})`
           );
+        r.countValues((byteLen / layout.size) * layout.values);
         const bin = r.bytes(byteLen);
         const view = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
         const out: BrdbValue[] = [];
@@ -1322,6 +1382,7 @@ export class BrdbSchema {
         // list under { $map } so complex (struct/enum) keys and insertion
         // order survive decode -> encode.
         const len = rdMapLen(r);
+        r.countValues(len * 3);
         const entries: BrdbValue[] = [];
         for (let i = 0; i < len; i++) {
           const key = this.readValue(r, prop.key, depth + 1);
@@ -1384,8 +1445,10 @@ export class BrdbSchema {
     return w.toBytes();
   }
 
-  decode(bytes: Uint8Array, ty: string): BrdbValue {
-    const r = new ByteReader(bytes);
+  /** Decode `bytes` as one `ty` value. `maxValues` caps how many values it
+   * may hold (see BrzLimits). */
+  decode(bytes: Uint8Array, ty: string, maxValues?: number): BrdbValue {
+    const r = new ByteReader(bytes, 0, maxValues);
     const value = this.readValue(r, ty);
     if (r.remaining !== 0)
       throw new Error(`brdb: ${r.remaining} trailing bytes after ${ty}`);

@@ -1,10 +1,12 @@
-import { deflate, inflate } from 'pako';
+import { deflate, Inflate } from 'pako';
 import { MAX_INT } from './constants';
 import {
   BRInventoryEntryPlan,
   BRSBytes,
+  BrsLimits,
   Bytes,
   IntVector,
+  ReadBudget,
   UnrealColor,
   UnrealFloat,
   UnrealType,
@@ -45,6 +47,48 @@ function isBRSBytes(data: Bytes): data is BRSBytes {
   return (data as BRSBytes).brsOffset !== undefined;
 }
 
+const DEFAULT_MAX_SECTION_BYTES = 512 * 1024 * 1024;
+const DEFAULT_MAX_VALUES = 512 * 1024 * 1024;
+
+// What a brick counts toward the value limit
+export const BRICK_VALUES = 20;
+
+// What a list entry counts toward the value limit, about its size in memory
+const LIST_ENTRY_VALUES = 8;
+
+// Start the budget for reading one file
+export function readBudget(limits: BrsLimits = {}): ReadBudget {
+  const maxValues = limits.maxValues ?? DEFAULT_MAX_VALUES;
+  return {
+    maxSectionBytes: limits.maxSectionBytes ?? DEFAULT_MAX_SECTION_BYTES,
+    maxValues,
+    valuesLeft: maxValues,
+  };
+}
+
+const budgetOf = (data: Bytes): ReadBudget =>
+  ((data as BRSBytes).brsBudget ??= readBudget());
+
+// Count `num` values of what a file unpacks to
+function spend(budget: ReadBudget, num: number) {
+  budget.valuesLeft -= num;
+  if (budget.valuesLeft < 0) {
+    throw new Error(
+      `Save holds more than the limit of ${budget.maxValues} values`
+    );
+  }
+}
+
+// Refuse a list length that the data left cannot hold. Every entry takes at
+// least one unit (a byte, or a bit in a bit stream).
+function checkLength(length: number, left: number, unit: string) {
+  if (length < 0 || length > left) {
+    throw new Error(
+      `Invalid list length (${length}) with ${left} ${unit} of data left`
+    );
+  }
+}
+
 // read `len` bytes and return slice while updating offset
 export function subarray(data: Bytes, len: number, isCopy = false): Uint8Array {
   if (!(data instanceof Uint8Array)) {
@@ -57,6 +101,12 @@ export function subarray(data: Bytes, len: number, isCopy = false): Uint8Array {
     bytes.brsOffset = 0;
   } else {
     bytes = data;
+  }
+
+  if (len < 0 || bytes.brsOffset + len > bytes.length) {
+    throw new Error(
+      `Unexpected end of data (need ${len} bytes at ${bytes.brsOffset} of ${bytes.length})`
+    );
   }
 
   const chunk = bytes[isCopy ? 'slice' : 'subarray'](
@@ -76,7 +126,8 @@ export function chunk(arr: Bytes, size: number): BRSBytes[] {
   const out = Array(Math.floor(length / size));
 
   for (let i = 0; i < length / size; i++) {
-    out[i] = subarray(arr, size, true);
+    // the last chunk is short when the length is not a multiple of the size
+    out[i] = subarray(arr, Math.min(size, length - i * size), true);
   }
 
   return out;
@@ -115,6 +166,38 @@ function write_i32(num: number, littleEndian = true): Uint8Array {
   return !littleEndian ? data.reverse() : data;
 }
 
+// The first `size` bytes that zlib data unpacks to. The oldest saves pad their
+// sections with zeros past the declared size, so what follows is not read. The
+// output is only allocated as it arrives, since `size` comes from the file.
+function inflate(data: Uint8Array, size: number): Uint8Array {
+  const chunks: Uint8Array[] = [];
+  const done = {};
+  let length = 0;
+  const inflator = new Inflate();
+  inflator.onData = chunk => {
+    chunks.push(chunk.subarray(0, size - length));
+    length += chunk.length;
+    if (length > size) throw done;
+  };
+  try {
+    inflator.push(data, true);
+  } catch (err) {
+    if (err !== done) throw err;
+    return concat(...chunks);
+  }
+  if (inflator.err) {
+    throw new Error(
+      `Invalid compressed section (${inflator.msg || inflator.err})`
+    );
+  }
+  if (length !== size) {
+    throw new Error(
+      `Compressed section unpacks to ${length} bytes, not its declared size (${size})`
+    );
+  }
+  return concat(...chunks);
+}
+
 // Decompress a byte array of compressed data
 function read_compressed(data: Bytes): Bytes {
   const uncompressedSize = read_i32(data);
@@ -131,14 +214,22 @@ function read_compressed(data: Bytes): Bytes {
     );
   }
 
-  // No compressed data? Return those bytes
-  if (compressedSize === 0) {
-    return subarray(data, uncompressedSize);
-  } else {
-    // Decompress the data otherwise
-    const compressed = subarray(data, compressedSize);
-    return inflate(compressed);
+  const budget = budgetOf(data);
+  if (uncompressedSize > budget.maxSectionBytes) {
+    throw new Error(
+      `Section is ${uncompressedSize} bytes, over the ${budget.maxSectionBytes}-byte limit`
+    );
   }
+
+  // No compressed data? Return those bytes, decompress the data otherwise
+  const section = (
+    compressedSize === 0
+      ? subarray(data, uncompressedSize)
+      : inflate(subarray(data, compressedSize), uncompressedSize)
+  ) as BRSBytes;
+  section.brsOffset = 0;
+  section.brsBudget = budget;
+  return section;
 }
 
 // Compress a byte array into fewer bytes
@@ -179,6 +270,22 @@ function write_compressed(...args: Uint8Array[]): Uint8Array {
   );
 }
 
+// Make a string of char codes. A call takes only so many arguments, so a long
+// string is made in pieces.
+function fromCharCodes(codes: ArrayLike<number>): string {
+  const PIECE = 0x2000;
+  const pieces: string[] = [];
+  for (let i = 0; i < codes.length; i += PIECE) {
+    pieces.push(
+      String.fromCharCode.apply(
+        null,
+        Array.prototype.slice.call(codes, i, i + PIECE)
+      )
+    );
+  }
+  return pieces.join('');
+}
+
 // Read a string from a byte array
 function read_string(data: Bytes): string {
   const raw_size = read_i32(data);
@@ -192,17 +299,21 @@ function read_string(data: Bytes): string {
     }
 
     // Create ucs2 encoded string
-    return String.fromCodePoint(
-      // Read the data in 2 byte windows
-      ...chunk(subarray(data, size), 2).map(arr => read_u16(arr)) // Convert the two bytes into u16
-    );
+    const bytes = subarray(data, size);
+    const codes = new Uint16Array(size / 2);
+    for (let i = 0; i < codes.length; i++)
+      codes[i] = bytes[i * 2] | (bytes[i * 2 + 1] << 8);
+    // The last one is a null terminator, except in files from older versions
+    // of this library
+    const end = codes[codes.length - 1] === 0 ? -1 : undefined;
+    return fromCharCodes(codes.subarray(0, end));
   } else {
     // Read the data, remove the \u0000 at the end :)
     const strData = subarray(data, size).subarray(0, -1);
 
     // Convert into ascii
     // console.debug('[debug] strdata', strData);
-    return String.fromCharCode.apply(null, strData);
+    return fromCharCodes(strData);
   }
 }
 
@@ -216,7 +327,7 @@ function write_string(str: string): Uint8Array {
     );
   } else {
     // ucs2 strings denoted by negative length
-    const len = -str.length;
+    const len = -(str.length + 1); // with the null terminator
     return concat(
       write_i32(len), // write length
       // convert string to little endian ucs2
@@ -224,8 +335,8 @@ function write_string(str: string): Uint8Array {
         str
           .split('')
           .flatMap(s => [s.charCodeAt(0) & 0xff, s.charCodeAt(0) >> 8])
-      )
-      // new Uint8Array([0]) // Null terminator
+      ),
+      new Uint8Array([0, 0]) // Null terminator
     );
   }
 }
@@ -247,9 +358,17 @@ function write_uuid(uuid: Uuid) {
   );
 }
 
+// Read the length of a list, checked against the data left
+function read_length(data: Bytes): number {
+  const length = read_i32(data);
+  checkLength(length, data.length - (data as BRSBytes).brsOffset, 'bytes');
+  spend(budgetOf(data), length * LIST_ENTRY_VALUES);
+  return length;
+}
+
 // Read an array of things given a fn
 function read_array<T>(data: Bytes, fn: (_: Bytes) => T): T[] {
-  const length = read_i32(data);
+  const length = read_length(data);
   const arr = Array(length);
   for (let i = 0; i < length; i++) {
     arr[i] = fn(data);
@@ -259,7 +378,7 @@ function read_array<T>(data: Bytes, fn: (_: Bytes) => T): T[] {
 
 // iterate an array of things given a fn
 function read_each(data: Bytes, fn: (_: Bytes) => void) {
-  const length = read_i32(data);
+  const length = read_length(data);
   for (let i = 0; i < length; i++) {
     fn(data);
   }
@@ -274,17 +393,37 @@ function write_array<T>(arr: T[], fn: (_: T) => Uint8Array) {
 export class BitReader {
   buffer: Uint8Array;
   pos: number = 0;
+  private end: number;
+  private budget: ReadBudget;
 
-  constructor(data: Uint8Array) {
+  constructor(data: Bytes) {
     this.buffer = data;
+    this.end = data.length * 8;
+    this.budget = (data as BRSBytes).brsBudget ?? readBudget();
   }
 
   empty(): boolean {
-    return this.pos >= this.buffer.length * 8;
+    return this.pos >= this.end;
+  }
+
+  // Check a length read from the file against the bits left, and count its
+  // entries toward the value limit
+  length(length: number, entryValues = LIST_ENTRY_VALUES): number {
+    checkLength(length, this.end - this.pos, 'bits');
+    spend(this.budget, length * entryValues);
+    return length;
+  }
+
+  // Count values that are read without a length of their own
+  countValues(num: number) {
+    spend(this.budget, num);
   }
 
   // Read one bit as a boolean
   bit(): boolean {
+    if (this.pos >= this.end) {
+      throw new Error(`Unexpected end of data (at bit ${this.pos})`);
+    }
     const bit = (this.buffer[this.pos >> 3] & (1 << (this.pos & 0b111))) !== 0;
     this.pos++;
     return bit;
@@ -337,6 +476,11 @@ export class BitReader {
 
   // read some bits
   bits(num: number): number[] {
+    if (num > this.end - this.pos) {
+      throw new Error(
+        `Unexpected end of data (need ${num} bits at ${this.pos} of ${this.end})`
+      );
+    }
     const arr: number[] = [];
     for (let bit = 0; bit < num; bit++) {
       const shift = bit & 7;
@@ -358,7 +502,7 @@ export class BitReader {
 
   // read an array
   array<T>(fn: (_: BitReader) => T): T[] {
-    const length = read_i32(this.bytes(4));
+    const length = this.length(read_i32(this.bytes(4)));
     const arr = Array(length);
     for (let i = 0; i < length; i++) {
       arr[i] = fn(this);
@@ -368,7 +512,7 @@ export class BitReader {
 
   // for each
   each(fn: (data: BitReader) => void) {
-    const length = read_i32(this.bytes(4));
+    const length = this.length(read_i32(this.bytes(4)));
     for (let i = 0; i < length; i++) {
       fn(this);
     }
@@ -445,7 +589,7 @@ export class BitReader {
       case 1: // integer
         return { integer: this.int64() };
       case 2: // bool
-        return { bool: this.bytes(1)[0] !== 0 };
+        return { bool: read_i32(this.bytes(4)) !== 0 };
       case 3: // exec
         return { exec: true };
       case 4: // object
@@ -453,6 +597,15 @@ export class BitReader {
       default:
         throw new Error(`Unknown wire graph variant type ${type}`);
     }
+  }
+
+  // read what an inventory entry spawns: a type byte, and nothing after it for
+  // an empty entry. What follows the other types is not known.
+  inventoryEntryPlan(): BRInventoryEntryPlan {
+    const [type] = this.bytes(1);
+    if (type !== 0)
+      throw new Error(`Unknown inventory entry plan type ${type}`);
+    return '';
   }
 
   // read unreal types
@@ -484,7 +637,7 @@ export class BitReader {
       case 'IntVector':
         return [this.integer(), this.integer(), this.integer()] as IntVector;
       case 'BRInventoryEntryPlan':
-        return this.string() as BRInventoryEntryPlan;
+        return this.inventoryEntryPlan();
       case 'WireGraphVariant':
         return this.wireGraphVariant();
       case 'WireGraphPrimMathVariant':
@@ -642,7 +795,8 @@ export class BitWriter {
       this.bytes([1]); // type 1
       this.int64(variant.integer);
     } else if ('bool' in variant) {
-      this.bytes([2, variant.bool ? 1 : 0]); // type 2
+      this.bytes([2]); // type 2
+      this.bytes(write_i32(variant.bool ? 1 : 0));
     } else if ('exec' in variant) {
       this.bytes([3]); // type 3
       // no data for exec
@@ -813,7 +967,12 @@ export class BitWriter {
             `writing unreal type BRInventoryEntryPlan, did not receive string (${value})`
           );
         }
-        this.string(value);
+        if (value !== '') {
+          throw new Error(
+            `writing unreal type BRInventoryEntryPlan, only an empty entry can be written (${value})`
+          );
+        }
+        this.bytes([0]);
         return;
     }
     throw new Error('Unknown unreal type ' + type);

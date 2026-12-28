@@ -27,7 +27,7 @@ import {
 import type { ComponentTypeDataMap } from './componentTypes';
 import { fastPathsEnabled } from './fastPaths';
 import { BrGuid, PUBLIC_GUID, uuidToGuid } from './guid';
-import { file, folder, PendingEntry } from './pending';
+import { file, folder, markCurrent, PendingEntry } from './pending';
 import { EnvironmentPreset, TerrainSettings } from './preset';
 import { BrdbSchema, BrdbValue, embeddedSchema, SchemaFormat } from './schema';
 import { EmbeddedSchemaName, SCHEMAS } from './schemas';
@@ -343,7 +343,8 @@ const WHEEL_DEFAULTS: Readonly<Record<string, BrdbValue>> = {
   CollisionChannels: 127,
 };
 
-function entityStructDefaults(
+/** @internal the defaults of an entity data struct, when it has any */
+export function entityStructDefaults(
   className: string
 ): Readonly<Record<string, BrdbValue>> | undefined {
   return (
@@ -989,7 +990,8 @@ interface WorldModel {
   /** on-disk grid id per slot: 1 for slot 0, then each sub-grid entity's
    * persistent index */
   gridIds: number[];
-  /** entities in insertion order; persistent index = 2 + position */
+  /** entities in insertion order; persistent index = 2 + position. Their
+   * rows are grouped by type when they are written. */
   entities: NormEntity[];
   wires: { source: ModelWireEnd; target: ModelWireEnd }[];
   /** outer-microchip-brick -> inner-grid pairings; gridReference is the
@@ -1195,6 +1197,7 @@ function modelToPendingFs(
   // fields default to (COMPONENT_ASSET_DEFAULTS, e.g. BotSpawn.BotAI, where
   // null turns the bot's AI off). An explicit null stays null.
   const externalAssets = [...(options.externalAssets ?? [])];
+  componentsSchema.assets = externalAssets;
   let assetIndices: Map<string, number> | undefined;
   const assetIndex = (type: string, name: string): number => {
     if (!assetIndices) {
@@ -1233,6 +1236,7 @@ function modelToPendingFs(
   const brickCounts = ownerRows.map(() => 0);
   const componentCounts = ownerRows.map(() => 0);
   const entityCounts = ownerRows.map(() => 0);
+  const wireCounts = ownerRows.map(() => 0);
   for (const e of model.entities) entityCounts[e.ownerIndex] += 1;
 
   // Chunking, per grid: first-seen chunk order (deterministic; each grid's
@@ -1354,6 +1358,10 @@ function modelToPendingFs(
       packs[wire.source.gridSlot].brickLocations[wire.source.brickIndex];
     const targetPack = packs[wire.target.gridSlot];
     const targetLoc = targetPack.brickLocations[wire.target.brickIndex];
+    // The game counts a wire for the owner of its target brick.
+    const targetBrick =
+      model.grids[wire.target.gridSlot][wire.target.brickIndex];
+    wireCounts[targetBrick.ownerIndex] += 1;
     const target = {
       BrickIndexInChunk: targetLoc.localIndex,
       ComponentTypeIndex: componentTypes.indexOf(wire.target.componentType),
@@ -1470,7 +1478,7 @@ function modelToPendingFs(
     EntityCounts: entityCounts,
     BrickCounts: brickCounts,
     ComponentCounts: componentCounts,
-    WireCounts: ownerRows.map(() => 0),
+    WireCounts: wireCounts,
   });
 
   // Entities: one chunk at (0,0,0) holding every entity, persistent
@@ -1487,14 +1495,23 @@ function modelToPendingFs(
   let entityChunkMps: Uint8Array | null = null;
   if (totalEntities > 0) {
     const counters: { TypeIndex: number; NumEntities: number }[] = [];
+    // The game writes one run per type, as it does for components. References
+    // to an entity hold its persistent index, so the rows can be in any order.
+    const rows = model.entities
+      .map((entity, order) => ({
+        entity,
+        order,
+        typeIndex: entityTypes.indexOf(entity.type),
+      }))
+      .sort((a, b) => a.typeIndex - b.typeIndex || a.order - b.order);
+    const entities = rows.map(row => row.entity);
     // Empty-or-full, as the game writes it.
-    const assemblyIds = model.entities.some(e => e.assemblyId !== 0)
-      ? model.entities.map(e => e.assemblyId)
+    const assemblyIds = entities.some(e => e.assemblyId !== 0)
+      ? entities.map(e => e.assemblyId)
       : [];
     const locked = new BitFlags();
     const sleepingFlags = new BitFlags();
-    for (const e of model.entities) {
-      const typeIndex = entityTypes.indexOf(e.type);
+    for (const { entity: e, typeIndex } of rows) {
       const last = counters[counters.length - 1];
       if (last && last.TypeIndex === typeIndex) last.NumEntities += 1;
       else counters.push({ TypeIndex: typeIndex, NumEntities: 1 });
@@ -1504,40 +1521,40 @@ function modelToPendingFs(
     const w = new ByteWriter(256 + 96 * totalEntities);
     const entitySoa: BrdbValue = {
       TypeCounters: counters,
-      PersistentIndices: model.entities.map((_, i) => 2 + i),
-      OwnerIndices: model.entities.map(e => e.ownerIndex),
-      OriginalOwnerIndices: model.entities.map(e => e.ownerIndex),
-      Locations: model.entities.map(e => e.location),
-      Rotations: model.entities.map(e => e.rotation),
+      PersistentIndices: rows.map(row => 2 + row.order),
+      OwnerIndices: entities.map(e => e.ownerIndex),
+      OriginalOwnerIndices: entities.map(e => e.ownerIndex),
+      Locations: entities.map(e => e.location),
+      Rotations: entities.map(e => e.rotation),
       WeldParentFlags: { Flags: [] },
       PhysicsLockedFlags: locked.toValue(),
       PhysicsSleepingFlags: sleepingFlags.toValue(),
       WeldParentIndices: [],
-      LinearVelocities: model.entities.map(e => e.velocity),
-      AngularVelocities: model.entities.map(e => e.angularVelocity),
-      ColorsAndAlphas: model.entities.map(e =>
+      LinearVelocities: entities.map(e => e.velocity),
+      AngularVelocities: entities.map(e => e.angularVelocity),
+      ColorsAndAlphas: entities.map(e =>
         Object.fromEntries(
           e.colors.slice(0, 8).map((c, ci) => [`Color${ci}`, c])
         )
       ),
       // Colors 8..15 of each entity's 16 slots.
-      UpperColorsAndAlphas: model.entities.map(e =>
+      UpperColorsAndAlphas: entities.map(e =>
         Object.fromEntries(e.colors.slice(8).map((c, ci) => [`Color${ci}`, c]))
       ),
       AssemblyIds: assemblyIds,
       // The data version of each type run (one per TypeCounters entry); the
       // game writes 1 for every current entity type.
       TypeVersions: counters.map(() => ENTITY_TYPE_VERSION),
-      RemainingLifeSpans: model.entities.map(() => 0),
+      RemainingLifeSpans: entities.map(() => 0),
       bColorsAreLinear: false, // new saves always store sRGB
       // Latest only: authored entities were not spawned by a prefab spawner.
-      PrefabSpawnInstanceIndices: model.entities.map(() => 0),
+      PrefabSpawnInstanceIndices: entities.map(() => 0),
       FormatVersion: ENTITY_CHUNK_FORMAT_VERSION,
     };
     if (fast) entityPlanner.write(w, 'BRSavedEntityChunkSoA', entitySoa);
     else entitySchema.writeValue(w, 'BRSavedEntityChunkSoA', entitySoa);
     // Trailing per-entity data structs, in SoA order.
-    model.entities.forEach((e, i) => {
+    rows.forEach(({ entity: e, order }) => {
       if (e.className === 'None') return;
       try {
         if (fast) entityPlanner.writePartialStruct(w, e.className, e.data);
@@ -1553,7 +1570,7 @@ function modelToPendingFs(
           );
       } catch (err) {
         throw new Error(
-          `brdb: entities[${i}] (${e.type}) data: ${(err as Error).message}`
+          `brdb: entities[${order}] (${e.type}) data: ${(err as Error).message}`
         );
       }
     });
@@ -1755,7 +1772,7 @@ function modelToPendingFs(
       children.push([segments[segments.length - 1], file(bytes)]);
     }
   }
-  return root;
+  return markCurrent(root);
 }
 
 // ---- World builder (mirrors the reference crate's wrapper::World) ----

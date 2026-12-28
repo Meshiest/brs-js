@@ -22,7 +22,7 @@
 //
 // Embedded prefabs (Prefabs/Uploads/*.brz) are kept as they are; the game
 // upgrades them when they are placed.
-import { writeBrzContainer } from './brz';
+import { BrzReader, writeBrzContainer } from './brz';
 import { ByteWriter } from './bytes';
 import {
   COMPONENT_CHUNK_FORMAT_VERSION,
@@ -34,8 +34,26 @@ import {
 } from './componentDb';
 import { PROCEDURAL_GATES } from './gateVariants';
 import { MIGRATION_STEPS } from './migrations';
-import { file, folder, PendingEntry, PendingNode } from './pending';
-import { WorldReader } from './reader';
+import type { FoundFile } from './fs';
+import {
+  file,
+  folder,
+  markCurrent,
+  PendingEntry,
+  PendingNode,
+} from './pending';
+import { srgbToLinear, WorldReader } from './reader';
+import {
+  carryType,
+  completeDefault,
+  extensible,
+  holdsNothing,
+  newestFiles,
+  olderDataValues,
+  olderFiles,
+  retyped,
+  startsOver,
+} from './recode';
 import { BrdbSchema, BrdbValue, embeddedSchema } from './schema';
 import { BundleLayout, parseBundleJson, serializeBundleJson } from './world';
 
@@ -70,6 +88,12 @@ export interface MigrationStep {
   };
   /** Renamed data fields; `component` is the type's name after the step. */
   readonly fields?: readonly {
+    readonly component: string;
+    readonly from: string;
+    readonly to: string;
+  }[];
+  /** Renamed wire ports; `component` is the type's name after the step. */
+  readonly ports?: readonly {
     readonly component: string;
     readonly from: string;
     readonly to: string;
@@ -120,6 +144,15 @@ export interface MigrationStep {
   >;
 }
 
+/** The values the game gives to fields that data from before the field
+ * `without` lacks, where they differ from a new brick's. Enum values are
+ * given by name. */
+export interface OlderDataValues {
+  readonly struct: string;
+  readonly without: string;
+  readonly values: Readonly<Record<string, unknown>>;
+}
+
 /** How to recognise a save from before a step: every condition given must
  * hold. */
 export interface MigrationDetect {
@@ -127,6 +160,9 @@ export interface MigrationDetect {
   readonly componentSchemaFormat?: 'EA3' | 'Latest';
   /** A struct only saves from before the step declare. */
   readonly componentSchemaHasStruct?: string;
+  /** What the names of some structs start with that only saves from before
+   * the step declare. */
+  readonly componentSchemaHasStructPrefix?: string;
   /** A `Struct.Field` that only saves from the step on declare. */
   readonly componentSchemaLacksField?: string;
   /** An `Enum::Value` only saves from before the step declare. */
@@ -169,6 +205,7 @@ function detectHolds(
   const {
     componentSchemaFormat,
     componentSchemaHasStruct,
+    componentSchemaHasStructPrefix,
     componentSchemaLacksField,
     componentSchemaHasEnumValue,
     bundleLayout,
@@ -182,6 +219,13 @@ function detectHolds(
   if (
     componentSchemaHasStruct !== undefined &&
     !components?.structs.has(componentSchemaHasStruct)
+  )
+    return false;
+  if (
+    componentSchemaHasStructPrefix !== undefined &&
+    ![...(components?.structs.keys() ?? [])].some(name =>
+      name.startsWith(componentSchemaHasStructPrefix)
+    )
   )
     return false;
   if (componentSchemaLacksField !== undefined) {
@@ -209,8 +253,70 @@ function detectHolds(
   return true;
 }
 
-/** The steps a world needs: the first step that recognises it and every
- * step after it. Empty for a world in the current format. */
+/** The steps from the first one that recognises a component schema on. */
+function stepsFrom(
+  steps: readonly MigrationStep[],
+  components: BrdbSchema | null,
+  layout: BundleLayout
+): readonly MigrationStep[] {
+  const i = steps.findIndex(s => stepDetects(s, components, layout));
+  return i === -1 ? [] : steps.slice(i);
+}
+
+const COMPONENT_CHUNK =
+  /\/Grids\/(\d+)\/Components\/(-?\d+)_(-?\d+)_(-?\d+)\.mps$/;
+
+/** Whether a component chunk has rows that belong to bricks rather than to
+ * components: joints, microchips, and wire labels. The chunk index counts
+ * only the components. */
+const hasBrickRows = (soa: any): boolean =>
+  [
+    soa.JointBrickIndices,
+    soa.MicrochipBrickIndices,
+    soa.WirePortLabelBrickIndices,
+  ].some(rows => rows?.length > 0);
+
+/** Tells whether a component chunk file is part of the world. A stopped save
+ * leaves behind files that the chunk index doesn't list, or lists without
+ * components, and those count only if they have other rows (one that can't be
+ * decoded has none). Each grid's index is read when a file of it comes up. */
+function usedChunks(reader: WorldReader): (path: string) => boolean {
+  let grids: Set<number> | undefined;
+  /** per grid, the number of components in each chunk */
+  const counts = new Map<number, Map<string, number>>();
+  return path => {
+    const [grid, x, y, z] = COMPONENT_CHUNK.exec(path)!.slice(1).map(Number);
+    let chunks = counts.get(grid);
+    if (!chunks) {
+      grids ??= new Set(reader.gridIds());
+      const index = grids.has(grid) ? reader.brickChunkIndex(grid) : [];
+      chunks = new Map(
+        index.map(c => [
+          String([c.index.x, c.index.y, c.index.z]),
+          c.numComponents,
+        ])
+      );
+      counts.set(grid, chunks);
+    }
+    const count = chunks.get(String([x, y, z]));
+    if (count !== 0) return count !== undefined;
+    try {
+      return hasBrickRows(reader.componentChunk(grid, { x, y, z }).soa);
+    } catch {
+      return false;
+    }
+  };
+}
+
+/** The component chunk files that were last saved under another schema than
+ * the world's newest, by path, the newest first. The game rewrites only the
+ * chunks that change, so a world can hold some from before an update. */
+const olderChunks = (reader: WorldReader) =>
+  olderFiles(reader, ['Bricks/ComponentsShared.schema']);
+
+/** The steps a world needs: the first step that recognises it, or a component
+ * chunk in it that is older, and every step after it. Empty for a world in
+ * the current format. */
 export function pendingSteps(
   reader: WorldReader,
   steps: readonly MigrationStep[] = MIGRATION_STEPS
@@ -220,8 +326,17 @@ export function pendingSteps(
     ? reader.schema(path)
     : null;
   const layout = reader.bundleLayout();
-  const i = steps.findIndex(s => stepDetects(s, components, layout));
-  return i === -1 ? [] : steps.slice(i);
+  let pending = stepsFrom(steps, components, layout);
+  // One chunk that is used is enough for its schema to count.
+  const isUsed = usedChunks(reader);
+  const neededBy = new Map<BrdbSchema, readonly MigrationStep[]>();
+  for (const [path, { schema }] of olderChunks(reader)) {
+    let needed = neededBy.get(schema);
+    if (!needed)
+      neededBy.set(schema, (needed = stepsFrom(steps, schema, layout)));
+    if (needed.length > pending.length && isUsed(path)) pending = needed;
+  }
+  return pending;
 }
 
 /** Whether a world is in an older save format. */
@@ -398,6 +513,23 @@ export function fieldAliases(
   return aliases;
 }
 
+/** The current name of a wire port. `type` is the stored name of the
+ * component type that has it. */
+export function migrateWirePort(
+  type: string,
+  port: string,
+  steps: readonly MigrationStep[] = MIGRATION_STEPS
+): string {
+  for (const [i, step] of steps.entries()) {
+    type = migrateComponentType(type, steps.slice(i, i + 1));
+    const renamed = step.ports?.find(
+      p => p.component === type && p.from === port
+    );
+    if (renamed) port = renamed.to;
+  }
+  return port;
+}
+
 /** The current types entry for an EA3 wire graph element type name (from a
  * `WireGraph<T>Array` or `WireGraphMap_<K>_<V>` struct name). */
 function elementType(ea3: string): string {
@@ -446,25 +578,31 @@ function ea3WireGraph(value: BrdbValue): BrdbValue {
   if (typeof value.$variant === 'string') {
     const member = value.$variant;
     const inner = value.value as BrdbValue;
+    if (member === 'WireGraphEnumArrayWrapper' && isObject(inner))
+      return ea3WireGraph(inner.Enum);
     const array =
       /^WireGraphEnumArray_(.+)$/.exec(member) ??
       /^WireGraph(.+)Array$/.exec(member);
     if (array && isObject(inner)) {
       return {
         $elementType: elementType(array[1]),
-        $array: (inner.Values as BrdbValue[]).map(ea3WireGraph),
+        $array: ((inner.Values ?? []) as BrdbValue[]).map(ea3WireGraph),
       } as unknown as BrdbValue;
     }
     if (member.startsWith('WireGraphMapKeyWrapper_') && isObject(inner)) {
-      const map = inner.Map as { $variant: string; value: BrdbValue };
+      let map = inner.Map as { $variant: string; value: BrdbValue };
+      if (map.$variant.startsWith('WireGraphEnumMapWrapper_'))
+        map = (map.value as { Enum: typeof map }).Enum;
       const kv =
         /^WireGraphMap_(int64|FWireGraphString|FWeakObjectPtr)_(.+)$/.exec(
           map.$variant
         );
       if (!kv) throw new Error(`brdb: unknown wire graph map ${map.$variant}`);
-      const entries = ((
-        map.value as { Values: { $map: [BrdbValue, BrdbValue][] } }
-      ).Values.$map ?? []) as [BrdbValue, BrdbValue][];
+      // Maps the game could not save (objects as keys) have no fields.
+      const { Values } = map.value as {
+        Values?: { $map: [BrdbValue, BrdbValue][] };
+      };
+      const entries = Values?.$map ?? [];
       return {
         $keyType: elementType(kv[1]),
         $valueType: elementType(kv[2]),
@@ -615,11 +753,28 @@ function textLineHeight(value: BrdbValue, ctx: ValueContext): BrdbValue {
   };
 }
 
+/** `splitVectors`: a text display's anchor, position, and scale were two
+ * numbers each (`AnchorX`, `AnchorY`) and are vectors now. */
+function splitVectors(value: BrdbValue, ctx: ValueContext): BrdbValue {
+  if (
+    ctx.struct !== 'BrickComponentData_WireGraph_Exec_Controller_DisplayText' ||
+    !isObject(value)
+  )
+    return value;
+  const out = { ...value };
+  for (const field of ['Anchor', 'Position', 'Scale']) {
+    const { [`${field}X`]: X, [`${field}Y`]: Y } = value;
+    if (typeof X === 'number' && typeof Y === 'number') out[field] = { X, Y };
+  }
+  return out;
+}
+
 /** The value conversions a step can name in its `values` list. */
 const VALUE_RULES: Readonly<
   Record<string, (value: BrdbValue, ctx: ValueContext) => BrdbValue>
 > = {
   ea3WireGraph,
+  splitVectors,
   itemMeshColors16,
   textLineHeight,
   assetDefaults,
@@ -665,43 +820,129 @@ function currentEnumValue(
   return i === -1 ? undefined : i;
 }
 
-/** Every file of the world (its latest revision) as a pending tree. */
-function pendingTree(reader: WorldReader, path = ''): PendingEntry[] {
+/** Every file of the world (its latest revision) as a pending tree, all but
+ * its component chunks encoded with the newest schemas. `recoded` tells
+ * whether any file had been saved under an older one. */
+function pendingTree(reader: WorldReader): {
+  tree: PendingEntry[];
+  recoded: boolean;
+} {
   const fs = reader.fs;
-  const at = (name: string) => (path ? `${path}/${name}` : name);
-  return [
-    ...fs
-      .childFolders(path)
-      .map(
-        (name): PendingEntry => [name, folder(pendingTree(reader, at(name)))]
-      ),
-    ...fs
-      .childFiles(path)
-      .map((name): PendingEntry => [name, file(fs.readFile(at(name)))]),
-  ];
+  let recoded = false;
+  const newest = newestFiles(reader, false);
+  const read = (path: string, found: FoundFile) => {
+    const copied = newest(path, found);
+    if ('bytes' in copied) return copied.bytes;
+    recoded = true;
+    return copied.convert();
+  };
+  const walk = (path: string): PendingEntry[] => {
+    const at = (name: string) => (path ? `${path}/${name}` : name);
+    return [
+      ...fs
+        .childFolders(path)
+        .map((name): PendingEntry => [name, folder(walk(at(name)))]),
+      ...fs
+        .childFiles(path)
+        .map(
+          (name): PendingEntry => [
+            name,
+            file(read(at(name), fs.findFileByPath(at(name))!)),
+          ]
+        ),
+    ];
+  };
+  return { tree: walk(''), recoded };
 }
 
-/** Replace the file at `path` in a pending tree. */
-function setFile(tree: PendingEntry[], path: string, content: Uint8Array) {
+/** Read a pending tree back, as the same world and with the same limits as
+ * `source`. */
+const readTree = (tree: PendingEntry[], source: WorldReader) =>
+  new WorldReader(
+    BrzReader.from(writeBrzContainer(tree), source.limits),
+    source.worldId,
+    source.limits
+  );
+
+const entriesByName = new WeakMap<PendingEntry[], Map<string, PendingEntry>>();
+
+/** The entry of a folder with this name. Folders can have thousands of
+ * entries, and only setFile changes them here. */
+function entryOf(
+  children: PendingEntry[],
+  name: string
+): PendingEntry | undefined {
+  let byName = entriesByName.get(children);
+  if (!byName) {
+    byName = new Map(children.map(entry => [entry[0], entry]));
+    entriesByName.set(children, byName);
+  }
+  return byName.get(name);
+}
+
+const hasFile = (tree: PendingEntry[], path: string): boolean => {
+  let children = tree;
+  for (const part of path.split('/')) {
+    const node = entryOf(children, part)?.[1];
+    if (!node) return false;
+    if (node.type === 'file') return true;
+    children = node.children;
+  }
+  return false;
+};
+
+/** The component chunk files in a pending tree, by path. */
+function componentFiles(tree: PendingEntry[], world: string): string[] {
+  const childrenOf = (entries: PendingEntry[], name: string) => {
+    const node = entryOf(entries, name)?.[1];
+    return node?.type === 'folder' ? node.children : [];
+  };
+  const grids = `${world}/Bricks/Grids`;
+  return grids
+    .split('/')
+    .reduce(childrenOf, tree)
+    .flatMap(([grid], _, all) =>
+      childrenOf(childrenOf(all, grid), 'Components').map(
+        ([name]) => `${grids}/${grid}/Components/${name}`
+      )
+    );
+}
+
+/** Replace the file at `path` in a pending tree, or remove it with null. */
+function setFile(
+  tree: PendingEntry[],
+  path: string,
+  content: Uint8Array | null
+) {
   const parts = path.split('/');
   let children = tree;
   for (const part of parts.slice(0, -1)) {
-    const next = children.find(([n]) => n === part)?.[1];
-    if (!next || next.type !== 'folder')
+    const next = entryOf(children, part)?.[1];
+    if (!next || next.type !== 'folder') {
+      if (content === null) return;
       throw new Error(`brdb: no folder ${part} in ${path}`);
+    }
     children = next.children;
   }
   const name = parts[parts.length - 1];
-  const entry = children.find(([n]) => n === name);
-  const node: PendingNode = file(content);
-  if (entry) entry[1] = node;
-  else children.push([name, node]);
+  let entry = entryOf(children, name);
+  if (content === null) {
+    if (!entry) return;
+    children.splice(children.indexOf(entry), 1);
+    entriesByName.get(children)!.delete(name);
+  } else if (entry) {
+    entry[1] = file(content);
+  } else {
+    children.push((entry = [name, file(content)]));
+    entriesByName.get(children)!.set(name, entry);
+  }
 }
 
 /** Rename the entries of a name table, keeping every index. When a new name
  * is already taken (by an unrenamed entry, or by an earlier entry renamed to
  * the same name), the entry keeps its old name and `remap` sends its index
- * to the entry holding the new name. */
+ * to the entry holding the new name. Entries that already shared a name still
+ * do afterwards. */
 export function renameTable(
   table: readonly string[],
   rename: (name: string) => string | undefined
@@ -717,7 +958,7 @@ export function renameTable(
     const to = rename(name);
     if (to === undefined) return;
     const at = owner.get(to);
-    if (at !== undefined) {
+    if (at !== undefined && table[at] !== name) {
       remap.set(i, at);
       return;
     }
@@ -725,16 +966,34 @@ export function renameTable(
     names[i] = to;
   });
   // A remapped entry's old name can collide with another entry's new name.
-  const seen = new Set<string>();
-  for (const name of names) {
-    if (seen.has(name))
+  const seen = new Map<string, string>();
+  names.forEach((name, i) => {
+    if ((seen.get(name) ?? table[i]) !== table[i])
       throw new Error(`brdb: migration renames two table entries to ${name}`);
-    seen.add(name);
-  }
+    seen.set(name, table[i]);
+  });
   return { names, remap };
 }
 
 type BrickSizeValue = { X: number; Y: number; Z: number };
+
+/** Where a chunk's procedural bricks have to start for `basicRemap` to fit
+ * below them. A chunk counts only the basic bricks the table had when it was
+ * saved, and the entry a brick moves to can be newer. Raises the procedural
+ * types in `types` along with it. */
+export function raiseProceduralStart(
+  start: number,
+  types: number[],
+  basicRemap: ReadonlyMap<number, number>
+): number {
+  let raised = start;
+  for (const ty of types)
+    if (ty < start) raised = Math.max(raised, (basicRemap.get(ty) ?? ty) + 1);
+  if (raised > start)
+    for (let i = 0; i < types.length; i++)
+      if (types[i] >= start) types[i] += raised - start;
+  return raised;
+}
 
 /** Rewrite a brick chunk's columns for renamed and procedural assets:
  * procedural counters follow `proceduralRemap`, basic bricks follow
@@ -805,7 +1064,8 @@ export function migrateBrickColumns(
  * struct no longer has are dropped (the game drops them on load too),
  * missing fields take `defaults` or their zero value, and older enum values
  * whose field became a dynamic_enum are tagged with their enum type, at any
- * depth. `oldStruct` is the struct the data was stored as, in `oldSchema`. */
+ * depth. `oldStruct` is the struct the data was stored as, in `oldSchema`;
+ * `aliases` are the fields `data` has under a new name (see fieldAliases). */
 export function conformStruct(
   schema: BrdbSchema,
   oldSchema: BrdbSchema,
@@ -813,7 +1073,8 @@ export function conformStruct(
   struct: string,
   data: Readonly<Record<string, BrdbValue>>,
   defaults?: Readonly<Record<string, BrdbValue>>,
-  steps: readonly MigrationStep[] = MIGRATION_STEPS
+  steps: readonly MigrationStep[] = MIGRATION_STEPS,
+  aliases?: ReadonlyMap<string, string>
 ): Record<string, BrdbValue> {
   const oldProps = oldStruct ? oldSchema.structs.get(oldStruct) : undefined;
   const kept: Record<string, BrdbValue> = {};
@@ -824,7 +1085,9 @@ export function conformStruct(
       kept[field] = value;
       continue;
     }
-    const oldProp = oldProps?.get(field);
+    const oldProp =
+      oldProps?.get(field) ?? oldProps?.get(aliases?.get(field) ?? '');
+    if (startsOver(oldProp, prop)) continue;
     const oldType = oldProp && oldProp.kind !== 'map' ? oldProp.type : null;
     const one = (v: BrdbValue) =>
       conformValue(schema, oldSchema, prop.type, oldType, v, steps);
@@ -894,6 +1157,53 @@ function conformValue(
     return (
       currentEnumValue(schema, oldSchema, oldTy, ty, value, steps) ?? value
     );
+  if (isObject(value) && (ty === 'dynamic_array' || ty === 'dynamic_map')) {
+    const element = (type: BrdbValue) => (v: BrdbValue) =>
+      conformValue(schema, oldSchema, type as string, type as string, v, steps);
+    if (Array.isArray(value.$array))
+      return {
+        ...value,
+        $array: value.$array.map(element(value.$elementType)),
+      };
+    if (Array.isArray(value.$map)) {
+      const key = element(value.$keyType);
+      const val = element(value.$valueType);
+      return {
+        ...value,
+        $map: (value.$map as [BrdbValue, BrdbValue][]).map(([k, v]) => [
+          key(k),
+          val(v),
+        ]),
+      };
+    }
+    // A variant with no alternatives yet was saved as an empty struct.
+    return Object.keys(value).length === 0 ? schema.zeroValue(ty) : value;
+  }
+  if (
+    oldTy !== null &&
+    value !== null &&
+    !oldSchema.variants.has(oldTy) &&
+    !(isObject(value) && '$variant' in value)
+  ) {
+    const converted = retyped(oldTy, ty, schema.variants.get(ty), value);
+    if (converted !== undefined) return converted;
+  }
+  if (schema.variants.has(ty) && isObject(value)) {
+    if (Object.keys(value).length === 0) return schema.zeroValue(ty);
+    if (typeof value.$variant !== 'string') return value;
+    const member = value.$variant;
+    return {
+      ...value,
+      value: conformValue(
+        schema,
+        oldSchema,
+        member,
+        member,
+        value.value,
+        steps
+      ),
+    };
+  }
   if (schema.structs.has(ty) && isObject(value) && !('$variant' in value))
     return conformStruct(
       schema,
@@ -907,15 +1217,57 @@ function conformValue(
   return value;
 }
 
+/** Whether a component type comes from a mod: those are named
+ * `<mod>-<gate>`, and the game's own are plain identifiers. */
+const isModType = (name: string) => name.includes('-');
+
+/** The settings of gates that a migration can't keep. */
+export interface MigrationLoss {
+  /** the component type, as the world stored it */
+  component: string;
+  /** the struct its settings were stored as */
+  struct: string;
+  /** how many components lost settings that weren't zero or empty */
+  count: number;
+}
+
+export interface MigrateOptions {
+  /** Called for each component type whose settings are left out because the
+   * game no longer has the type. The components themselves stay. */
+  onLoss?: (loss: MigrationLoss) => void;
+}
+
 /** Upgrade a world to the current save format, returning its latest
  * revision as a pending tree. A world already in the current format is
- * returned unchanged. */
+ * returned unchanged, but for files that were last saved under an older
+ * schema than the newest: those are encoded with the newest. */
 export function toLatest(
   reader: WorldReader,
-  steps: readonly MigrationStep[] = pendingSteps(reader)
+  steps: readonly MigrationStep[] = pendingSteps(reader),
+  options: MigrateOptions = {}
 ): PendingEntry[] {
-  if (steps.length === 0) return pendingTree(reader);
-  const tree = migrateFiles(pendingTree(reader), steps);
+  return markCurrent(migrateWorld(reader, steps, options));
+}
+
+function migrateWorld(
+  reader: WorldReader,
+  steps: readonly MigrationStep[],
+  { onLoss }: MigrateOptions
+): PendingEntry[] {
+  // The steps below take one schema per kind of file, except for component
+  // chunks, which are read from the source and converted from their own.
+  const source = reader;
+  const chunkSchemas = new Map<string, BrdbSchema>();
+  const unused: string[] = [];
+  const isUsed = usedChunks(source);
+  for (const [path, { schema }] of olderChunks(source))
+    if (isUsed(path)) chunkSchemas.set(path, schema);
+    else unused.push(path);
+  const current = pendingTree(source);
+  for (const path of unused) setFile(current.tree, path, null);
+  if (steps.length === 0 && chunkSchemas.size === 0) return current.tree;
+  if (current.recoded) reader = readTree(current.tree, reader);
+  const tree = migrateFiles(current.tree, steps);
   const world = `World/${reader.worldId}`;
   // A bundle without a world (a mod) has nothing else to migrate.
   if (!reader.fs.findFileByPath(`${world}/GlobalData.mps`)) return tree;
@@ -924,31 +1276,51 @@ export function toLatest(
     return to?.kind === 'basic' ? to.asset : undefined;
   };
 
-  // The current component schema every component chunk is re-encoded with.
-  const schema = embeddedSchema('BRSavedComponentChunkSoA_max');
+  // The schema component chunks are encoded again with: the current one, or
+  // the world's own when that is current and only some chunks are older.
+  const layout = reader.bundleLayout();
+  const newestSchema = reader.schema(`${world}/Bricks/ComponentsShared.schema`);
+  const onlyOlder =
+    chunkSchemas.size > 0 &&
+    stepsFrom(steps, newestSchema, layout).length === 0;
+  const game = embeddedSchema('BRSavedComponentChunkSoA_max');
+  const schema = extensible(onlyOlder ? newestSchema : game);
 
   // --- GlobalData: rename names, keeping indices.
   const old = reader.globalData();
   const gd = { ...old };
   const oldTypes: string[] = old.ComponentTypeNames;
   const oldStructs: string[] = old.ComponentDataStructNames;
+  // Only the world itself describes the data of components from mods. The
+  // newest schema that does counts, as for the chunks of a mod's own update.
+  const ownSchemas = [...new Set([newestSchema, ...chunkSchemas.values()])];
+  oldTypes.forEach((ty, i) => {
+    if (!isModType(ty)) return;
+    const own = ownSchemas.find(s => s.structs.has(oldStructs[i]));
+    if (own) carryType(own, schema, oldStructs[i]);
+  });
   const types = renameTable(oldTypes, n => {
     const to = migrateComponentType(n, steps);
     return to !== n ? to : undefined;
   });
-  // Merging two component types would mean rewriting every reference to a
-  // type index (component and wire chunks, component refs in data); no step
-  // does that.
-  for (const [from, to] of types.remap)
-    throw new Error(
-      `brdb: migration renames component type ${oldTypes[from]} to ${oldTypes[to]}, which the world already has`
-    );
+  // A world saved across an update lists a type under both of its names.
+  // Merging the entries would mean rewriting every reference to a type index
+  // (component and wire chunks, component refs in data), so both stay.
+  for (const [from, to] of types.remap) types.names[from] = types.names[to];
   gd.ComponentTypeNames = types.names;
   // A type with no current data struct (removed from the game) keeps its
   // instances without data, as there is no current struct to encode it in.
   gd.ComponentDataStructNames = gd.ComponentTypeNames.map(
     (ty: string, i: number) => {
+      if (
+        onlyOlder &&
+        ty === oldTypes[i] &&
+        newestSchema.structs.has(oldStructs[i])
+      )
+        return oldStructs[i];
       const struct = COMPONENT_TYPE_STRUCTS.get(ty) ?? oldStructs[i];
+      // the world's own schema has only the structs that were in use
+      if (onlyOlder) carryType(game, schema, struct);
       return struct === 'None' || schema.structs.has(struct) ? struct : 'None';
     }
   );
@@ -964,10 +1336,8 @@ export function toLatest(
       const name =
         migrateExternalAsset(r.PrimaryAssetType, r.PrimaryAssetName, steps) ??
         r.PrimaryAssetName;
-      const key = `${r.PrimaryAssetType}/${name}`;
-      if (seenAssets.has(key))
-        throw new Error(`brdb: migration renames two table entries to ${key}`);
-      seenAssets.add(key);
+      // as with types, an asset listed under both of its names stays twice
+      seenAssets.add(`${r.PrimaryAssetType}/${name}`);
       return { ...r, PrimaryAssetName: name };
     }
   );
@@ -1018,9 +1388,14 @@ export function toLatest(
         const types: number[] = [...soa.BrickTypeIndices];
         const counters = soa.BrickSizeCounters.map((c: any) => ({ ...c }));
         const sizes: BrickSizeValue[] = [...soa.BrickSizes];
+        const start = raiseProceduralStart(
+          soa.ProceduralBrickStartingIndex,
+          types,
+          basic.remap
+        );
         if (
           migrateBrickColumns(
-            soa.ProceduralBrickStartingIndex,
+            start,
             types,
             counters,
             sizes,
@@ -1035,6 +1410,7 @@ export function toLatest(
             bricksSchema.encode('BRSavedBrickChunkSoA', {
               ...soa,
               BrickTypeIndices: types,
+              ProceduralBrickStartingIndex: start,
               BrickSizeCounters: counters,
               BrickSizes: sizes,
             })
@@ -1043,13 +1419,66 @@ export function toLatest(
     }
   }
 
+  // --- Renamed wire ports. Types share the port names, so a new name joins the
+  // table, and only the wires and labels of the type that has it follow.
+  const ports: string[] = [...old.ComponentWirePortNames];
+  const renamed = new Map<number, number>();
+  const portOf = (type: number, port: number): number => {
+    const key = type * 0x10000 + port;
+    let index = renamed.get(key);
+    if (index === undefined) {
+      index = port;
+      const from = old.ComponentWirePortNames[port];
+      if (from !== undefined && oldTypes[type] !== undefined) {
+        const to = migrateWirePort(oldTypes[type], from, steps);
+        if (to !== from) index = ports.indexOf(to);
+        if (index === -1) index = ports.push(to) - 1;
+      }
+      renamed.set(key, index);
+    }
+    return index;
+  };
+
   // --- Components: re-encode every chunk with the current schema.
-  const oldSchema = reader.schema(`${world}/Bricks/ComponentsShared.schema`);
-  const aliases = oldTypes.map(ty => fieldAliases(ty, steps));
+  const defaults = new Map<string, Record<string, BrdbValue>>();
+  const defaultsOf = (struct: string) => {
+    let complete = defaults.get(struct);
+    if (!complete) {
+      complete = {};
+      const given = COMPONENT_STRUCT_DEFAULTS.get(struct) ?? {};
+      for (const [field, prop] of schema.structs.get(struct) ?? [])
+        if (given[field] !== undefined)
+          complete[field] = completeDefault(schema, prop, given[field]);
+      defaults.set(struct, complete);
+    }
+    return complete;
+  };
+  // With chunks of several ages, each takes only the steps its schema needs.
+  const conversions = new Map(
+    [newestSchema, ...chunkSchemas.values()].map(own => {
+      const needed =
+        chunkSchemas.size === 0 ? steps : stepsFrom(steps, own, layout);
+      return [
+        own,
+        {
+          steps: needed,
+          aliases: oldTypes.map(ty => fieldAliases(ty, needed)),
+        },
+      ];
+    })
+  );
+  const lost = new Map<number, MigrationLoss>();
+  const written = new Set<string>();
   for (const [gid, chunks] of grids) {
     for (const chunk of chunks) {
-      if (chunk.numComponents === 0) continue;
-      const { soa, components } = reader.componentChunk(gid, chunk.index);
+      const { x, y, z } = chunk.index;
+      const path = `${world}/Bricks/Grids/${gid}/Components/${x}_${y}_${z}.mps`;
+      if (onlyOlder && !chunkSchemas.has(path)) continue;
+      if (chunk.numComponents === 0 && !(hasFile(tree, path) && isUsed(path)))
+        continue;
+      const { soa, components } = source.componentChunk(gid, chunk.index);
+      const oldSchema = chunkSchemas.get(path) ?? newestSchema;
+      const { steps, aliases } = conversions.get(oldSchema)!;
       const w = new ByteWriter();
       // Every type's data is now in its current version.
       schema.writeValue(
@@ -1057,9 +1486,19 @@ export function toLatest(
         'BRSavedComponentChunkSoA',
         schema.fillStruct('BRSavedComponentChunkSoA', {
           ...soa,
+          WirePortLabelPortIndices: (soa.WirePortLabelPortIndices ?? []).map(
+            (port: number, i: number) =>
+              portOf(soa.WirePortLabelComponentTypeIndices[i], port)
+          ),
           ComponentTypeVersions: soa.ComponentTypeCounters.map(
-            (c: { TypeIndex: number }) =>
-              componentVersion(gd.ComponentTypeNames[c.TypeIndex])
+            (c: { TypeIndex: number }, i: number) => {
+              const type = gd.ComponentTypeNames[c.TypeIndex];
+              // a mod counts its own versions
+              const own =
+                (isModType(type) || steps.length === 0) &&
+                soa.ComponentTypeVersions?.[i];
+              return own || componentVersion(type);
+            }
           ),
           FormatVersion: COMPONENT_CHUNK_FORMAT_VERSION,
         })
@@ -1070,10 +1509,22 @@ export function toLatest(
           gd.ComponentDataStructNames[counter.TypeIndex];
         for (let n = 0; n < counter.NumInstances; n++) {
           const c = components[i++];
-          if (!struct || struct === 'None') continue;
+          if (!struct || struct === 'None') {
+            if (onLoss && !holdsNothing(c.data ?? undefined)) {
+              const loss = lost.get(counter.TypeIndex);
+              if (loss) loss.count += 1;
+              else
+                lost.set(counter.TypeIndex, {
+                  component: c.typeName,
+                  struct: c.structName!,
+                  count: 1,
+                });
+            }
+            continue;
+          }
           const data = (
             c.data
-              ? migrateValue(c.data, steps, {
+              ? migrateValue(c.data, isModType(c.typeName) ? [] : steps, {
                   struct: c.structName,
                   schema: oldSchema,
                   assets: old.ExternalAssetReferences,
@@ -1096,8 +1547,16 @@ export function toLatest(
                 c.structName,
                 struct,
                 data,
-                COMPONENT_STRUCT_DEFAULTS.get(struct),
-                steps
+                {
+                  ...defaultsOf(struct),
+                  ...olderDataValues(
+                    schema,
+                    struct,
+                    oldSchema.structs.get(c.structName ?? '')
+                  ),
+                },
+                steps,
+                aliases[counter.TypeIndex]
               )
             );
           } catch (err) {
@@ -1109,14 +1568,48 @@ export function toLatest(
           }
         }
       }
-      setFile(
-        tree,
-        `${world}/Bricks/Grids/${gid}/Components/${chunk.index.x}_${chunk.index.y}_${chunk.index.z}.mps`,
-        w.toBytes()
-      );
+      setFile(tree, path, w.toBytes());
+      written.add(path);
     }
   }
+  // What is left was written by a stopped save. It is no part of the world, and
+  // the new schema doesn't describe it.
+  if (!onlyOlder)
+    for (const path of componentFiles(tree, world))
+      if (!written.has(path)) setFile(tree, path, null);
+  for (const loss of lost.values()) onLoss?.(loss);
   setFile(tree, `${world}/Bricks/ComponentsShared.schema`, schema.toBinary());
+
+  // --- Wire chunks with renamed ports.
+  if (steps.some(s => s.ports?.length)) {
+    for (const [gid, chunks] of grids) {
+      for (const { index, numWires } of chunks) {
+        if (numWires === 0) continue;
+        const wires = reader.wireChunkSoa(gid, index);
+        let changed = false;
+        for (const rows of [
+          wires.RemoteWireSources,
+          wires.LocalWireSources,
+          wires.RemoteWireTargets,
+          wires.LocalWireTargets,
+        ])
+          for (const row of rows) {
+            const port = portOf(row.ComponentTypeIndex, row.PortIndex);
+            changed ||= port !== row.PortIndex;
+            row.PortIndex = port;
+          }
+        if (changed)
+          setFile(
+            tree,
+            `${world}/Bricks/Grids/${gid}/Wires/${index.x}_${index.y}_${index.z}.mps`,
+            reader
+              .schema(`${world}/Bricks/WiresShared.schema`)
+              .encode('BRSavedWireChunkSoA', wires)
+          );
+      }
+    }
+    gd.ComponentWirePortNames = ports;
+  }
 
   // --- GlobalData, written with the world's own GlobalData schema.
   setFile(
@@ -1141,6 +1634,9 @@ export function toStep(reader: WorldReader, last: string): PendingEntry[] {
 /** Open a world in the current save format: an older world is upgraded with
  * toLatest() into an in-memory .brz that the returned reader reads. A world
  * already in the current format is copied as is. */
-export function openLatest(reader: WorldReader): WorldReader {
-  return WorldReader.from(writeBrzContainer(toLatest(reader)));
+export function openLatest(
+  reader: WorldReader,
+  options?: MigrateOptions
+): WorldReader {
+  return readTree(toLatest(reader, undefined, options), reader);
 }

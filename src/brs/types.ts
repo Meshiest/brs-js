@@ -1,5 +1,14 @@
 export interface BRSBytes extends Uint8Array {
   brsOffset: number;
+  /** what the file these bytes belong to may still unpack to */
+  brsBudget?: ReadBudget;
+}
+
+/** @internal the state of a file's BrsLimits while it is read */
+export interface ReadBudget {
+  maxSectionBytes: number;
+  maxValues: number;
+  valuesLeft: number;
 }
 
 type Modify<T, R> = Omit<T, keyof R> & R;
@@ -918,9 +927,9 @@ export type KnownComponents = {
   };
 };
 
-export interface DefinedComponents
-  extends UnknownComponents,
-    Partial<KnownComponents> {}
+// Not an interface: one that has optional fields can't extend a type with an
+// index signature under strictNullChecks.
+export type DefinedComponents = UnknownComponents & Partial<KnownComponents>;
 
 export type Components<C extends DefinedComponents> = {
   [T in keyof C]: {
@@ -1108,9 +1117,21 @@ export interface WriteSaveObject {
   wires?: Wire[];
 }
 
+/** Caps on what a .brs file can make the reader allocate. A small file can
+ * unpack to gigabytes, so files past these are refused. */
+export interface BrsLimits {
+  /** Largest unpacked section, in bytes (default 512 MiB). */
+  maxSectionBytes?: number;
+  /** Most values read from one file (default 536,870,912). A brick counts as
+   * 20, a list entry as 8, and a component property as 1, so the default
+   * allows about 26 million bricks. */
+  maxValues?: number;
+}
+
 export interface ReadOptions {
   bricks?: boolean;
   preview?: boolean;
+  limits?: BrsLimits;
 }
 
 export interface WriteOptions {

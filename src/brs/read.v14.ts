@@ -10,7 +10,7 @@ import {
   Vector,
   Wire,
 } from './types';
-import { bgra, read } from './utils';
+import { bgra, BRICK_VALUES, read } from './utils';
 
 // Reads in a byte array to build a brs object
 export default function readBrsV14(
@@ -57,11 +57,8 @@ export default function readBrsV14(
   let preview = null;
   if (read.bytes(brsData, 1)[0]) {
     const len = read.i32(brsData);
-    if (options.preview) {
-      preview = read.bytes(brsData, len);
-    } else {
-      brsData.brsOffset += len;
-    }
+    const bytes = read.bytes(brsData, len);
+    if (options.preview) preview = bytes;
   }
 
   // Read in bricks
@@ -72,14 +69,15 @@ export default function readBrsV14(
   const numPhysMats = Math.max(physical_materials.length, 2);
   const numMats = Math.max(materials.length, 2);
   const numAssets = Math.max(brick_assets.length, 2);
+  const numColors = Math.max(colors.length, 2);
 
   if (options.bricks) {
-    bricks = Array(brick_count);
     const brickData = read.compressed(brsData);
     const brickBits = read.bits(brickData);
+    bricks = Array(brickBits.length(brick_count, BRICK_VALUES));
 
     // Brick reader
-    for (let i = 0; !brickBits.empty() && i < brick_count; i++) {
+    for (let i = 0; i < brick_count; i++) {
       brickBits.align();
       const asset_name_index = brickBits.int(numAssets);
       const size: Vector = brickBits.bit()
@@ -111,7 +109,7 @@ export default function readBrsV14(
       const material_intensity = brickBits.int(11);
       const color = brickBits.bit()
         ? (brickBits.bytesArr(3) as [number, number, number])
-        : brickBits.int(colors.length);
+        : brickBits.int(numColors);
 
       const owner_index = brickBits.uint_packed();
 
@@ -153,6 +151,7 @@ export default function readBrsV14(
       const properties = bits.array(() => [bits.string(), bits.string()]);
 
       // read components for each brick
+      bits.countValues(brick_indices.length * properties.length);
       for (const i of brick_indices) {
         const props: AppliedComponent = {};
         for (const [name, type] of properties) props[name] = bits.unreal(type);
@@ -174,7 +173,7 @@ export default function readBrsV14(
     {
       const bits = read.bits(wiresData);
 
-      const numWires = bits.int(4294967295); // u32 max
+      const numWires = bits.length(bits.int(4294967295)); // u32 max
       for (let i = 0; i < numWires; i++) {
         const srcBrick = bits.int(numBricks);
         const srcComponentIndex = bits.int(numComponents);

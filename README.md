@@ -80,6 +80,12 @@ for (const entity of world.entities()) {
 }
 ```
 
+Brick positions in a sub-grid are relative to the entity that holds the grid,
+the same numbers `addBrick` takes.
+
+Files that ask for far more memory than they hold data for are refused. To
+change how much one may unpack to, pass `{ maxIndexBytes, maxBlobBytes, maxValues }` to `WorldReader.from`, or set `limits` on an open `Brdb`.
+
 ### World builder
 
 `World` mirrors the reference Rust crate's `wrapper::World`: add bricks,
@@ -203,7 +209,9 @@ w.addEntity({ type: 'Entity_DynamicBrickGrid', frozen: true });
 Some component data fields reference game assets (sounds, fonts, items,
 particles, ...) rather than plain values — e.g. `Component_Interact`'s
 `InteractSound`. Such a field holds an index into the world's external
-asset table, or `null` for no reference. Both writers take the table as
+asset table, or `null` for no reference. An index only fits the world it was
+read from: to copy a component to another world, pass that world's table along
+or look the asset up in the new one. Both writers take the table as
 the `externalAssets` option, and `WorldReader.externalAssets()` reads
 the same `{type, name}` shape back:
 
@@ -290,9 +298,42 @@ out.save('initial save', {
 
 Every `save`/`writePending` call is one revision: unchanged files are shared,
 changed files are soft-deleted and reinserted, and blobs are deduplicated by
-BLAKE3 hash. Blobs compress with zstd level 14 when node's zlib supports it
-(pass `compress: null` to store raw). Advanced: `new Brdb(db)` wraps any
-SQLite handle with a compatible synchronous API, with no dependency at all.
+BLAKE3 hash. `toPending()` gives the current files as a tree, to change and
+write back or to copy elsewhere. A file the game last saved under an older
+schema is converted when its content is read; that throws when the newest
+schema has no place for a value (`toLatest` can convert component chunks).
+Written back to the same database, it stays as it is. Blobs compress with
+zstd level 14 when node's zlib supports it (pass `compress: null` to store
+raw). Advanced: `new Brdb(db)` wraps any SQLite handle with a compatible
+synchronous API, with no dependency at all.
+
+A reader keeps what it has read of the world's metadata, such as
+`globalData()`, `brickOwners()`, and `gridIds()`. After writing to a
+database, call `worldReader()` again instead of using the old reader.
+
+### Worlds from older versions of the game
+
+`brdb.openLatest` upgrades a `.brz` or `.brdb` world the way the game does when
+it loads one, and returns a reader of the result. The file itself is not
+changed.
+
+```js
+import { brdb, WorldReader } from 'brs-js';
+
+const saved = WorldReader.from(brz); // or db.worldReader()
+brdb.needsMigration(saved); // whether it is from an older version
+
+const world = brdb.openLatest(saved, {
+  // settings of components the game no longer has are left out
+  onLoss: ({ component, struct, count }) =>
+    console.warn(`${count} ${component} lost their settings (${struct})`),
+});
+```
+
+`onLoss` is optional, and is called once for each component type. The
+components themselves stay. To save the upgraded world, use
+`brdb.toLatest(saved, undefined, { onLoss })`, which returns the files as a
+tree for `brdb.writeBrzContainer` or `Brdb.writePending`.
 
 ### Mods (Luau content packages)
 
@@ -322,8 +363,10 @@ writing it.
 
 ## Legacy saves (.brs)
 
-Supports all BRS save versions. BRS files are no longer supported by the
-game as of Brickadia EA3 — use `.brz`/`.brdb` above for current builds.
+Reads save versions 1 to 4, 8 to 10, and 14, and writes version 14. Reading
+any other version throws "Unsupported version". BRS files are no longer
+supported by the game as of Brickadia EA3 — use `.brz`/`.brdb` above for
+current builds.
 
 ### Save Object
 
@@ -443,8 +486,8 @@ Unsigned ints, while unlikely, may overflow.
 | brick_assets                | array  | ['PB_DefaultBrick']                  | &#9745;  | List of brick assets              |
 | colors                      | array  | []                                   | &#9745;  | List of colorset colors           |
 | materials                   | array  | ['BMC_Plastic']                      | &#9745;  | List of used materials            |
-| physical_materials          | array  | []                                   | &#9745;  | List of physical materials        |
-| brick_owners                | array  | [{}]                                 | &#9745;  | Brick owner list                  |
+| physical_materials          | array  | ['BPMC_Default']                     | &#9745;  | List of physical materials        |
+| brick_owners                | array  | []                                   | &#9745;  | Brick owner list                  |
 | brick_owners[].id           | uuid   | 00000000-0000-0000-0000-000000000000 | &#9745;  | Brick owner list user uuid        |
 | brick_owners[].name         | string | 'Unknown'                            | &#9745;  | Brick owner list user name        |
 | brick_owners[].display_name | string | 'Unknown'                            | &#9745;  | Brick owner list display name     |
@@ -459,12 +502,12 @@ Unsigned ints, while unlikely, may overflow.
 | bricks[].collision          | object |                                      | &#9745;  | Brick collision in general        |
 | bricks[].visibility         | bool   | true                                 | &#9745;  | Brick renders to players          |
 | bricks[].material_index     | int    | 0 (0 indexed)                        | &#9745;  | Index of material in `materials`  |
-| bricks[].material_intensity | int    | 0 (0 indexed)                        | &#9745;  | Material intensity (0-10)         |
+| bricks[].material_intensity | int    | 5                                    | &#9745;  | Material intensity (0-10)         |
 | bricks[].physical_index     | int    | 0 (0 indexed)                        | &#9745;  | Index of physical material        |
 | bricks[].color _(colorset)_ | int    | 0                                    | &#9745;  | Index of color in `colors`        |
 | bricks[].color _(rgba)_     | array  | [255, 255, 255, 255]                 | &#9745;  | Color in RGBA Bytes               |
 | bricks[].color _(rgb)_      | array  | [255, 255, 255] _(v9+)_              | &#9745;  | Color in RGBA Bytes               |
-| bricks[].owner_index        | int    | 1 (1 indexed)                        | &#9745;  | Index of owner in `brick_owners`  |
+| bricks[].owner_index        | int    | 0 (1 indexed, 0 is no owner)         | &#9745;  | Index of owner in `brick_owners`  |
 | bricks[].components         | object | {}                                   | &#9745;  | Components on this brick          |
 | components                  | object | {}                                   | &#9745;  | List of components in the save    |
 | components[].version        | int    |                                      |          | Game version for this component   |
@@ -484,10 +527,11 @@ In node, the buffer can be obtained from `fs.readFile` without an encoding speci
 
 #### Options
 
-| name      | type    | description              | default |
-| --------- | ------- | ------------------------ | ------- |
-| `bricks`  | boolean | Whether to read bricks   | `true`  |
-| `preview` | boolean | Whether to copy previews | `false` |
+| name      | type    | description                                                                                                                 | default              |
+| --------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `bricks`  | boolean | Whether to read bricks                                                                                                      | `true`               |
+| `preview` | boolean | Whether to copy previews                                                                                                    | `false`              |
+| `limits`  | Object  | Caps on what a file may unpack to: `maxSectionBytes` (one section) and `maxValues` (the whole file, a brick counting as 20) | 512 MiB, 536,870,912 |
 
 ### Function `brs.write(saveObj)`
 

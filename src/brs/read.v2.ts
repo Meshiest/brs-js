@@ -6,7 +6,7 @@ import {
   UnrealColor,
   Vector,
 } from './types';
-import { bgra, read } from './utils';
+import { bgra, BRICK_VALUES, read } from './utils';
 
 // Reads in a byte array to build a brs object
 export default function readBrsV2(
@@ -36,14 +36,15 @@ export default function readBrsV2(
   let bricks: BrickV2[] = [];
 
   const numAssets = Math.max(brick_assets.length, 2);
+  const numColors = Math.max(colors.length, 2);
 
   if (options.bricks) {
-    bricks = Array(brick_count);
     const brickData = read.compressed(brsData);
     const brickBits = read.bits(brickData);
+    bricks = Array(brickBits.length(brick_count, BRICK_VALUES));
 
     // Brick reader
-    for (let i = 0; !brickBits.empty() && i < brick_count; i++) {
+    for (let i = 0; i < brick_count; i++) {
       brickBits.align();
       const asset_name_index = brickBits.int(numAssets);
       const size: Vector = brickBits.bit()
@@ -68,7 +69,7 @@ export default function readBrsV2(
 
       const color = brickBits.bit()
         ? bgra(brickBits.bytesArr(4) as [number, number, number, number])
-        : brickBits.int(colors.length);
+        : brickBits.int(numColors);
 
       bricks[i] = {
         asset_name_index,

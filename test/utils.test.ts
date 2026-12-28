@@ -245,6 +245,44 @@ describe('buffer read/writing', () => {
         expect(bits.wireGraphVariant()).toMatchObject(data);
       }
     });
+
+    it('stores bools in wire variants as four bytes, as the game does', () => {
+      const written = write.bits();
+      written.wireGraphVariant({ bool: true });
+      written.int64(7);
+      const bytes = written.finish();
+      expect([...bytes.subarray(0, 5)]).toEqual([2, 1, 0, 0, 0]);
+      const bits = read.bits(bytes);
+      expect(bits.wireGraphVariant()).toEqual({ bool: true });
+      expect(bits.int64()).toBe(7);
+    });
+
+    it('ends texts with a null character', () => {
+      expect([...write.string('ab')]).toEqual([3, 0, 0, 0, 97, 98, 0]);
+      const wide = [0xfd, 0xff, 0xff, 0xff, 0xe9, 0, 98, 0, 0, 0];
+      expect([...write.string('éb')]).toEqual(wide);
+      for (const text of ['', 'ab', 'éb', '日😀', 'é\0'])
+        expect(read.string(write.string(text))).toBe(text);
+      // older versions of this library wrote wide texts without it
+      const old = new Uint8Array([0xfe, 0xff, 0xff, 0xff, 0xe9, 0, 98, 0]);
+      expect(read.string(old)).toBe('éb');
+      const bits = write.bits();
+      bits.string('éb');
+      expect(read.bits(bits.finish()).string()).toBe('éb');
+    });
+
+    it('stores an empty inventory entry as one byte', () => {
+      const type = 'BRInventoryEntryPlan';
+      const written = write.bits();
+      written.unreal(type, '');
+      written.int64(7);
+      const bits = read.bits(written.finish());
+      expect(written.finish()).toHaveLength(9);
+      expect(bits.unreal(type)).toBe('');
+      expect(bits.int64()).toBe(7);
+      expect(() => write.bits().unreal(type, 'Weapon')).toThrow(/empty/);
+      expect(() => read.bits(new Uint8Array([3])).unreal(type)).toThrow(/3/);
+    });
     // it('writes wire graph types', () => {});
 
     // TODO: tests for int_packed, uint_packed, bytes

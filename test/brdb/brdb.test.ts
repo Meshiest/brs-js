@@ -7,7 +7,8 @@ import { Brdb } from '../../src/brdb/brdb';
 import { BrzReader } from '../../src/brdb/brz';
 import { file, folder, PendingEntry } from '../../src/brdb/pending';
 import { MAIN_GRID, WorldReader } from '../../src/brdb/reader';
-import { writeBrzLegacy } from '../../src/brdb/world';
+import { BrdbSchema } from '../../src/brdb/schema';
+import { World, writeBrzLegacy } from '../../src/brdb/world';
 import { dump, featuresSave } from './fixtures';
 
 // vitest cannot execute the production dynamic-import path; supply the
@@ -466,4 +467,149 @@ describe('revision-aware schema pairing (P4)', () => {
     );
     expect(keys.sort()).toEqual([`${schemaPath}@100`, `${schemaPath}@200`]);
   });
+});
+
+describe('files and folders of one name', () => {
+  /** `a/x` twice, in two folders `a`, each time the newer one last. */
+  const twice = () => {
+    const db = Brdb.init(new Database(':memory:'), 50);
+    const blob = (n: number) =>
+      db.insertBlob(new Uint8Array([n]), new Uint8Array(32).fill(n), null);
+    const old = db.insertFolder('a', null, 100);
+    db.insertFile('x', old, blob(1), 100);
+    db.insertFile('only_old', old, blob(2), 100);
+    const now = db.insertFolder('a', null, 200);
+    db.insertFile('x', now, blob(3), 200);
+    db.insertFile('x', now, blob(4), 300);
+    return db;
+  };
+
+  test('the newest counts', () => {
+    const db = twice();
+    expect(db.readFile('a/x')).toEqual(new Uint8Array([4]));
+    expect(db.findFileByPath('a/only_old')).toBeNull();
+    expect(
+      db.filesBefore('', Infinity).map(f => [f.path, f.createdAt])
+    ).toEqual([['a/x', 300]]);
+    // the older ones are not found in its place
+    expect(db.filesBefore('', 250)).toEqual([]);
+    db.close();
+  });
+
+  test('a save leaves one', () => {
+    const db = twice();
+    db.writePending('same', db.toPending(), { createdAt: 400 });
+    const live = (table: string) =>
+      db.db
+        .prepare(`SELECT name FROM ${table} WHERE deleted_at IS NULL`)
+        .all()
+        .map((r: any) => r.name);
+    expect(live('folders')).toEqual(['a']);
+    expect(live('files')).toEqual(['x']);
+    expect(db.readFile('a/x')).toEqual(new Uint8Array([4]));
+    db.close();
+  });
+});
+
+describe('a save dated before the newest one', () => {
+  const world = (count: number, light = false) => {
+    const w = new World();
+    for (let i = 0; i < count; i++)
+      w.addBrick({
+        position: [i * 20, 0, 6],
+        components: light && !i ? [{ type: 'Component_PointLight' }] : [],
+      });
+    return w;
+  };
+  const newest = (db: Brdb) =>
+    db
+      .revisions()
+      .map(r => r.createdAt)
+      .pop();
+
+  test('comes a second after the newest file', () => {
+    const db = Brdb.init(new Database(':memory:'), 50);
+    db.save('a', world(5, true), { createdAt: 1000 });
+    db.save('b', world(2), { createdAt: 100 });
+    expect([...db.worldReader().bricks()]).toHaveLength(2);
+    expect(newest(db)).toBe(1001);
+    db.save('c', world(3, true), { createdAt: 1005 });
+    expect([...db.worldReader().bricks()]).toHaveLength(3);
+    expect(newest(db)).toBe(1005);
+    db.close();
+  });
+
+  test('folders and deleted entries have a date too', () => {
+    const db = Brdb.init(new Database(':memory:'), 50);
+    const save = () => {
+      db.writePending('a', [], { createdAt: 100 });
+      return newest(db);
+    };
+    expect(save()).toBe(100);
+    const old = db.insertFolder('Old', null, 300);
+    expect(save()).toBe(301);
+    db.deleteFolder(old, 400);
+    expect(save()).toBe(401);
+    const blob = db.insertBlob(new Uint8Array([1]), new Uint8Array(32), null);
+    db.insertFile('x', null, blob, 450);
+    db.deleteFile(
+      Number(
+        (db.db.prepare('SELECT max(file_id) AS id FROM files').get() as any).id
+      ),
+      500
+    );
+    expect(save()).toBe(501);
+    db.close();
+  });
+
+  test('also when the clock went back', () => {
+    const db = Brdb.init(new Database(':memory:'));
+    const ahead = Math.floor(Date.now() / 1000) + 3600;
+    db.save('a', world(5, true), { createdAt: ahead });
+    db.save('b', world(2));
+    expect([...db.worldReader().bricks()]).toHaveLength(2);
+    expect(newest(db)).toBe(ahead + 1);
+    db.close();
+  });
+
+  test.each([
+    ['in the same second', 1000],
+    ['after the clock went back', 900],
+  ])('a schema replaced %s leaves other files readable', (_, second) => {
+    const struct = 'BrickComponentData_PointLight';
+    const db = Brdb.init(new Database(':memory:'), 50);
+    db.save('a', world(1, true), { createdAt: 1000 });
+    const chunk = () => {
+      const reader = db.worldReader();
+      const [grid] = reader.gridIds();
+      const [{ index }] = reader.brickChunkIndex(grid);
+      return reader.componentChunk(grid, index);
+    };
+    const before = chunk();
+    const tree = db.toPending();
+    let node = folder(tree);
+    for (const name of ['World', '0', 'Bricks', 'ComponentsShared.schema'])
+      node = (node as { children: PendingEntry[] }).children.find(
+        ([n]) => n === name
+      )![1];
+    const schemaFile = node as { content: Uint8Array };
+    const schema = BrdbSchema.fromBinary(schemaFile.content);
+    const fields = [...schema.structs.get(struct)!];
+    const [a, b] = ['Brightness', 'Radius'].map(name =>
+      fields.findIndex(([n]) => n === name)
+    );
+    [fields[a], fields[b]] = [fields[b], fields[a]];
+    schema.structs.set(struct, new Map(fields));
+    schemaFile.content = schema.toBinary();
+    db.writePending('b', tree, { createdAt: second });
+    expect(chunk()).toEqual(before);
+    db.close();
+  });
+});
+
+test('init says that a database already holds a world', () => {
+  const sqlite = new Database(':memory:');
+  Brdb.init(sqlite).save('a', new World());
+  expect(() => Brdb.init(sqlite)).toThrow(/already holds a world.*Brdb\.open/);
+  sqlite.close();
 });

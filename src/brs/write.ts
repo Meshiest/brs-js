@@ -571,6 +571,9 @@ export default function writeBrs(
             return;
           }
 
+          const numBricks = Math.max(save.bricks.length, 2);
+          const numComponents = Math.max(componentCount, 2);
+
           this.int(save.wires.length, intMax);
           for (const wire of save.wires) {
             if (typeof wire !== 'object')
@@ -613,12 +616,12 @@ export default function writeBrs(
                 `Unknown component '${wire.target.component}' in wire target`
               );
 
-            this.int(wire.source.brick_index, save.bricks.length);
-            this.int(componentMap[wire.source.component], componentCount);
+            this.int(wire.source.brick_index, numBricks);
+            this.int(componentMap[wire.source.component], numComponents);
             this.string(wire.source.port);
 
-            this.int(wire.target.brick_index, save.bricks.length);
-            this.int(componentMap[wire.target.component], componentCount);
+            this.int(wire.target.brick_index, numBricks);
+            this.int(componentMap[wire.target.component], numComponents);
             this.string(wire.target.port);
 
             this.bit(false); // "skip prev bit that was in use lmao"
