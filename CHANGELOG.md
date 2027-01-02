@@ -3,6 +3,18 @@
 All notable changes to `brs-js` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 4.2.1 - 2027-01-01
+
+### Added
+
+- The background settings of the Display Text gate, and the damping of
+  loose grids and wheels.
+
+### Fixed
+
+- Variables that were never set in saves from the first builds with wires are
+  read as null, instead of failing.
+
 ## 4.2.0 - 2026-12-28
 
 ### Changed

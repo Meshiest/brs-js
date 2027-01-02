@@ -725,6 +725,7 @@ describe('wire values from before the schemas named their types', () => {
     ['a bool', [2, 0xc3, 7], 'bool', true],
     ['a bool stored as an integer', [2, 1, 7], 'bool', true],
     ['a bool stored as a zero', [2, 0, 7], 'bool', false],
+    ['a value that was never set', [5, 7], 'weak_object', null],
   ])('%s', (_name, bytes, $variant, value) => {
     expect(withData(...bytes)).toEqual({
       Wire: { $variant, value },

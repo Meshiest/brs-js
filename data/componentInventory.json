@@ -3304,6 +3304,15 @@
         "Anchor.X",
         "Anchor.Y",
         "Angle",
+        "BackgroundColor",
+        "BackgroundColor.A",
+        "BackgroundColor.B",
+        "BackgroundColor.G",
+        "BackgroundColor.R",
+        "BackgroundCornerRadius",
+        "BackgroundPadding",
+        "BackgroundPadding.X",
+        "BackgroundPadding.Y",
         "Easing",
         "Exec",
         "FontColor",
@@ -3346,6 +3355,7 @@
         "Transition",
         "WrapWidth",
         "ZOrder",
+        "bBackground",
         "bMiteredOutline"
       ],
       "outputs": [

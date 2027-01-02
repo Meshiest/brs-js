@@ -1338,6 +1338,15 @@ export class BrdbSchema {
       case 'WireGraphExec':
         return { $variant: member, value: null }; // no payload
       default:
+        // The first saves with wires can also have a value that was never
+        // set, with no payload.
+        if (
+          tag === 5 &&
+          ty === EA3_WIRE_GRAPH_VARIANT &&
+          !this.isLatest() &&
+          !r.wireObjectIndex
+        )
+          return { $variant: 'weak_object', value: null };
         throw new Error(`brdb: unknown tag ${tag} for ${ty}`);
     }
   }

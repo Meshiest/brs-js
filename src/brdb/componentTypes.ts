@@ -1589,6 +1589,10 @@ export type BCSComponentVertex_Exec_PlayerState_DisplayText = {
   WrapWidth: number;
   ShadowOffset: Vector2D;
   ShadowColor: LinearColor;
+  bBackground: boolean;
+  BackgroundColor: LinearColor;
+  BackgroundPadding: Vector2D;
+  BackgroundCornerRadius: number;
   Justification: number;
   Transition: number;
   Easing: number;

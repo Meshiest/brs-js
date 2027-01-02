@@ -747,6 +747,8 @@ describe('entityChunk legacy field fallbacks', () => {
       EntityTag: 'tag',
       CustomProperties: { $map: [] },
       // current-build fields
+      LinearDamping: 0.01,
+      AngularDamping: 0,
       CollisionQuality: 0,
       bIndestructible: false,
       GameModeTeamName: '',

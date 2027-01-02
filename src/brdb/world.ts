@@ -328,6 +328,7 @@ const ENTITY_STRUCT_DEFAULTS: ReadonlyMap<
     {
       BouyancyScale: 0.2,
       MassScale: 1,
+      LinearDamping: 0.01,
       bEnableGravity: true,
       bUseNewMassCalculation: true,
       bReceivesDecals: true,
@@ -341,6 +342,7 @@ const ENTITY_STRUCT_DEFAULTS: ReadonlyMap<
  * have none). */
 const WHEEL_DEFAULTS: Readonly<Record<string, BrdbValue>> = {
   CollisionChannels: 127,
+  LinearDamping: 0.01,
 };
 
 /** @internal the defaults of an entity data struct, when it has any */

@@ -383,6 +383,8 @@ describe('World builder', () => {
     const [entity] = [...WorldReader.from(w.toBrz()).entities()];
     expect(entity.className).toBe('BP_Entity_Wheel_Caster_C');
     expect(entity.data.CollisionChannels).toBe(127);
+    expect(entity.data.LinearDamping).toBeCloseTo(0.01);
+    expect(entity.data.AngularDamping).toBe(0);
   });
 
   test('wire labels land on the chunk of the labeled brick', () => {

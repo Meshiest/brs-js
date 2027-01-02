@@ -1880,6 +1880,10 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
         WrapWidth: 'f64',
         ShadowOffset: 'Vector2D',
         ShadowColor: 'LinearColor',
+        bBackground: 'bool',
+        BackgroundColor: 'LinearColor',
+        BackgroundPadding: 'Vector2D',
+        BackgroundCornerRadius: 'f64',
         Justification: 'EBRDisplayTextJustification',
         Transition: 'f64',
         Easing: 'EBRDisplayTextEasing',
@@ -3363,6 +3367,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Caster_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3380,6 +3386,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Deep1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3397,6 +3405,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Deep2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3414,6 +3424,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Deep3_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3431,6 +3443,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_DogDish1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3448,6 +3462,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_DollarSign_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3465,6 +3481,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_German5_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3482,6 +3500,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_GoKart_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3499,6 +3519,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_LandingGear1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3516,6 +3538,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Muscle1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3533,6 +3557,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Muscle2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3550,6 +3576,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Offroad1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3567,6 +3595,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Offroad2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3584,6 +3614,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Racing1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3601,6 +3633,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Racing2B_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3618,6 +3652,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Railroad1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3635,6 +3671,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_SaladSpinner_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3652,6 +3690,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_SaladSpinnerFlipped_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3669,6 +3709,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Skateboard_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3686,6 +3728,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Sport2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3703,6 +3747,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Sport3_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3720,6 +3766,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Sport4_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3737,6 +3785,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Stance1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3754,6 +3804,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Stance2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3771,6 +3823,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Stance3_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3788,6 +3842,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Steelie1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3805,6 +3861,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Steelie2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3822,6 +3880,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Super1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3839,6 +3899,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Super1Flipped_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3856,6 +3918,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Super2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3873,6 +3937,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Tracked1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3890,6 +3956,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_TrackedSprocket1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3907,6 +3975,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Truck1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3924,6 +3994,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Truck2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3941,6 +4013,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Truck3_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3958,6 +4032,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Tuner1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3975,6 +4051,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Tuner2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -3992,6 +4070,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Tuner3_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -4009,6 +4089,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Tuner3Flipped_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -4026,6 +4108,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Tuner4_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -4043,6 +4127,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Tuner5_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -4060,6 +4146,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Tuner6_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -4077,6 +4165,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Wagon1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -4094,6 +4184,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Wagon2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -4111,6 +4203,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Whitewall1_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -4128,6 +4222,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BP_Entity_Wheel_Whitewall2_C: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
@@ -4145,6 +4241,8 @@ export const SCHEMAS: Record<EmbeddedSchemaName, SchemaSource> = {
       BrickGridDynamicActor: {
         BouyancyScale: 'f32',
         MassScale: 'f32',
+        LinearDamping: 'f32',
+        AngularDamping: 'f32',
         bEnableGravity: 'bool',
         bUseNewMassCalculation: 'bool',
         bReceivesDecals: 'bool',
